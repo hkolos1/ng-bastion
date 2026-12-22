@@ -23,6 +23,7 @@ import {
   type Arg, type Binding, type Mode, type Path, type Ref,
 } from './model.js';
 import { matchMemberSource, matchObservableSource, matchSource, type SourceMatch } from './sources.js';
+import { Stores } from './stores.js';
 import { TemplateIndex } from './template-index.js';
 import { TemplateValues } from './template-values.js';
 
@@ -104,6 +105,7 @@ export class TaintEngine implements TaintAnalyzer {
   private state!: TraceState;
   private readonly deadline: number;
   private readonly templates: TemplateValues;
+  readonly stores: Stores;
   readonly stats: TaintStats = { traces: 0, truncated: 0, unsupported: new Map(), timedOut: false };
 
   constructor(
@@ -116,6 +118,7 @@ export class TaintEngine implements TaintAnalyzer {
     startedAt = Date.now(),
   ) {
     this.deadline = startedAt + limits.maxTimeMs;
+    this.stores = new Stores(this, symbols, index, flow, limits.maxCallSites);
     this.templates = new TemplateValues(this, symbols, new TemplateIndex(templates.models, index, symbols), templates.userInput, limits.maxCallSites);
   }
 
@@ -420,8 +423,13 @@ export class TaintEngine implements TaintAnalyzer {
     this.unsupported(`declaration kind ${ts.SyntaxKind[decl.kind]}`, ref);
   }
 
-  hasWrites(sym: ts.Symbol): boolean {
-    return this.index.writesTo(sym).length > 0;
+  readonly nodeKey = nodeKey;
+
+  /** Assignments to a field of an interface, type literal or object literal, on any object of that type. */
+  visitFieldWrites(sym: ts.Symbol, path: Path) {
+    for (const rhs of this.index.writesTo(sym)) {
+      this.visit(rhs, EMPTY_ENV, this.extend(path, 'assignment', rhs.parent, `assigned to property '${sym.name}'`, sym.name));
+    }
   }
 
   private visitProperty(decl: ts.Declaration, sym: ts.Symbol, ref: Ref, path: Path, mode: Mode) {
@@ -525,14 +533,14 @@ export class TaintEngine implements TaintAnalyzer {
         decl = member;
       }
     }
-    // Fields of interface / type-literal DTOs carry the taint of their container unless written explicitly.
-    if (sym && decl && this.symbols.isProjectNode(decl) && ts.isPropertySignature(decl) && mode === 'value' && !this.index.writesTo(sym).length) {
-      return this.visit(e.expression, env, select(this.extend(path, 'property', e, `property '${name ?? '?'}'`, name), name ?? '*'));
-    }
     // `state.html` / `pair[1]` where a callback parameter stands for an emission or a store state.
     const root = mode === 'value' ? this.parameterChain(e, env) : undefined;
     if (root) return this.visitBound(root.binding, root.param, select(this.extend(path, 'property', e, `property '${name ?? '[computed]'}'`, name), ...root.keys), mode);
-    if (sym && decl && this.symbols.isProjectNode(decl)) return this.visitDeclaration(decl, sym, e, env, path, mode);
+    if (sym && decl && this.symbols.isProjectNode(decl)) {
+      if (mode === 'emitted' || !isStructural(decl)) return this.visitDeclaration(decl, sym, e, env, path, mode);
+      this.visit(e.expression, env, select(this.extend(path, 'property', e, `property '${name ?? '?'}'`, name), name ?? '*'));
+      return this.visitFieldWrites(sym, path);
+    }
     if (mode === 'emitted') {
       if (name === 'asObservable') return this.visitEmitted(e.expression, env, path, undefined);
       return this.unresolved(`observable property '${name ?? '?'}' is not modeled`, e);
@@ -571,6 +579,7 @@ export class TaintEngine implements TaintAnalyzer {
 
   private visitBound(bound: Binding, param: ts.ParameterDeclaration, path: Path, mode: Mode) {
     const pname = nameOf(param) ?? '{…}';
+    if (bound.kind === 'state') return mode === 'value' ? bound.visit(path) : this.unresolved(`observable held in '${pname}'`, param);
     if (bound.kind === 'emitted') return this.visitEmittedValue(bound.obs, bound.env, path, bound.upto, mode, param);
     if (bound.kind === 'element') {
       const p = this.extend(path, 'argument', bound.items, `passed as '${pname}'`, pname);
@@ -621,7 +630,10 @@ export class TaintEngine implements TaintAnalyzer {
       if (prop && this.templates.visitWrites(prop, path, mode)) found = true;
     } else if (nameOf(fn)) found = this.templates.visitCallers(fn, fnName, idx, !!param.dotDotDotToken, param, path, mode) || found;
 
-    const calls = this.index.callsTo(fn);
+    const store = this.stores.methodOwner(fn);
+    if (store) found = this.templates.visitStoreCallers(store, idx, pname, path, mode) || found;
+    const direct = this.index.callsTo(fn);
+    const calls = store ? [...new Set([...direct, ...this.stores.methodCalls(store)])] : direct;
     if (calls.length > this.limits.maxCallSites) this.state.truncated = true;
     for (const call of calls.slice(0, this.limits.maxCallSites)) {
       const args = call.arguments ?? [];
@@ -699,6 +711,12 @@ export class TaintEngine implements TaintAnalyzer {
     // Only calls that keep the structure of a value continue with the selection.
     const path = whole(selected);
 
+    const member = this.stores.storeMember(callee);
+    if (member) return this.stores.visitMember(member.def, member.keys, [...call.arguments], env, call, selected);
+    if (ts.isCallExpression(callee) && memberName(callee.expression) === 'selectSignal' && this.stores.isStore(memberObject(callee.expression)!)) {
+      return this.stores.visitSelect(callee, env, selected); // store.selectSignal(selector)()
+    }
+
     const sanitizer = this.matchSanitizer(call, info);
     if (sanitizer) {
       if (sanitizer === 'numeric') return this.constant();
@@ -731,6 +749,7 @@ export class TaintEngine implements TaintAnalyzer {
     if (name && libFn && GLOBAL_PASSTHROUGH.has(name) && arg0) {
       return this.visit(arg0, env, this.extend(path, 'transform', call, `transformed by ${name}()`));
     }
+    if (recv && this.stores.isEntityAdapter(recv)) return this.unsupported('@ngrx/entity adapter', call);
     if (recv && name) {
       const ro = this.symbols.typeOrigin(recv);
       if (ro && (ro.module === 'lib' || ro.module === 'dom')) {
@@ -843,7 +862,8 @@ export class TaintEngine implements TaintAnalyzer {
     this.visitReturns(fn, [[value]], EMPTY_ENV, p, 'value');
   }
 
-  visitReturns(fn: ts.SignatureDeclaration, args: Arg[][], env: Env, path: Path, mode: Mode) {
+  /** Environment of a call: parameters bound to `args`, evaluated in `env`. */
+  bindArguments(fn: ts.SignatureDeclaration, args: Arg[][], env: Env): Env {
     const lexical = ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) ? env : undefined;
     // Parameterless callees add no bindings: reuse the environment so equivalent visits deduplicate.
     const callee = fn.parameters.length ? new Env(lexical) : (lexical ?? EMPTY_ENV);
@@ -851,6 +871,11 @@ export class TaintEngine implements TaintAnalyzer {
       const exprs = p.dotDotDotToken ? args.slice(i).flat() : args[i] ?? (p.initializer ? [p.initializer] : []);
       callee.bindings.set(p, { kind: 'expr', exprs, env, mode: 'value' });
     });
+    return callee;
+  }
+
+  visitReturns(fn: ts.SignatureDeclaration, args: Arg[][], env: Env, path: Path, mode: Mode) {
+    const callee = this.bindArguments(fn, args, env);
     const returns = returnExpressions(fn);
     if (!returns.length) return this.constant();
     for (const r of returns) this.visitAny(r, callee, path, mode);
@@ -918,6 +943,7 @@ export class TaintEngine implements TaintAnalyzer {
       return ts.isIdentifier(init) || ts.isPropertyAccessExpression(init) ? this.signalDeclaration(init, depth + 1) : undefined;
     }
     const callee = skipOuter(init.expression);
+    if (memberName(callee) === 'selectSignal' && this.stores.isStore(memberObject(callee)!)) return { factory: 'selectSignal', init, sym };
     const base = ts.isPropertyAccessExpression(callee) ? skipOuter(callee.expression) : callee;
     if (!ts.isIdentifier(base)) return undefined;
     const factory = ts.isPropertyAccessExpression(callee) ? `${base.text}.${callee.name.text}` : base.text;
@@ -928,6 +954,8 @@ export class TaintEngine implements TaintAnalyzer {
   }
 
   private visitSignal(expr: ts.Expression, env: Env, path: Path) {
+    const member = this.stores.storeMember(expr);
+    if (member) return this.stores.visitMember(member.def, member.keys, [], env, expr, path);
     const sig = this.signalDeclaration(expr);
     if (!sig) return this.unresolved('signal declaration not found', expr);
     this.visitSignalOf(sig, expr, path);
@@ -990,6 +1018,8 @@ export class TaintEngine implements TaintAnalyzer {
         if (factory === 'linkedSignal') this.visitSignalWrites(sym, p);
         return;
       }
+      case 'selectSignal':
+        return this.stores.visitSelect(init, fresh, p);
       case 'toSignal': {
         if (a0) this.visitEmitted(a0, fresh, this.extend(p, 'signal', init, 'converted by toSignal()'), undefined);
         const opts = init.arguments[1] && skipOuter(init.arguments[1]);
@@ -1042,6 +1072,7 @@ export class TaintEngine implements TaintAnalyzer {
     const src = matchObservableSource(e, this.symbols);
     if (src) return this.addSource(src, e, path);
 
+    if (this.stores.isStore(e)) return this.stores.visitState(path, e);
     if (ts.isIdentifier(e)) return this.visitIdentifier(e, env, path, 'emitted');
     if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return this.visitMember(e, env, path, 'emitted');
     if (!ts.isCallExpression(e)) return this.unsupported(`observable expression ${ts.SyntaxKind[e.kind]}`, e);
@@ -1055,6 +1086,7 @@ export class TaintEngine implements TaintAnalyzer {
       return n === 0 ? this.visitEmitted(recv, env, path, undefined) : this.visitOperator(e, n, env, path);
     }
     if (name === 'asObservable' && recv) return this.visitEmitted(recv, env, path, undefined);
+    if (name === 'select' && recv && this.stores.isStore(recv)) return this.stores.visitSelect(e, env, path);
     if (ts.isIdentifier(callee)) {
       if (name === 'of') {
         for (const a of e.arguments) this.visit(a, env, path);
@@ -1109,6 +1141,10 @@ export class TaintEngine implements TaintAnalyzer {
     const name = ts.isCallExpression(op) && ts.isIdentifier(skipOuter(op.expression)) ? (skipOuter(op.expression) as ts.Identifier).text : undefined;
     if (!name || !ts.isCallExpression(op)) return this.unsupported('non-call pipe operator', op);
     const source = (p: Path) => this.visitEmitted(pipe, env, p, n - 1);
+    const selector = n === 1 && this.stores.isStore(memberObject(pipe.expression)!) ? this.stores.isSelectOperator(op) : undefined;
+    if (selector) return this.stores.visitSelect(selector, env, path);
+    const actions = this.stores.ofTypeActions(op);
+    if (actions) return this.stores.visitActions(actions, this.extend(path, 'reactive', op, 'action selected by ofType()'));
     const a0 = op.arguments[0];
 
     if (PASSTHROUGH_OPERATORS.has(name)) return source(path);
@@ -1195,6 +1231,11 @@ export class TaintEngine implements TaintAnalyzer {
     const t = this.typeOf(e);
     return !!t && (!!(t.flags & ts.TypeFlags.Any) || t.getSymbol()?.name === 'Promise');
   }
+}
+
+/** Fields without storage of their own: the value comes from the object they are read from. */
+export function isStructural(decl: ts.Declaration): boolean {
+  return ts.isPropertySignature(decl) || ts.isPropertyAssignment(decl) || ts.isShorthandPropertyAssignment(decl);
 }
 
 function nodeKey(n: ts.Node): string {

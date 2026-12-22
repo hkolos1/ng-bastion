@@ -20,6 +20,8 @@ export type Binding =
   | { kind: 'expr'; exprs: Arg[]; env: Env; mode: Mode }
   /** An element of the collection `items`. */
   | { kind: 'element'; items: ts.Expression; env: Env }
+  /** Part of a store state, action payload or selector result; the path selects which. */
+  | { kind: 'state'; visit(path: Path): void }
   /** What `obs` emits (after its first `upto` pipe operators). */
   | { kind: 'emitted'; obs: ts.Expression; upto: number | undefined; env: Env };
 

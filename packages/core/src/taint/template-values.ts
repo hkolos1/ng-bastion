@@ -34,7 +34,7 @@ import type { Symbols } from '../symbols.js';
 import { originIs } from '../symbols.js';
 import { nodeAttributes, type ScopeVar, type TemplateCall, type TemplateNode, type TemplateUserInput, type TemplateValue, type UserInputBinding } from '../templates.js';
 import { nameOf } from '../util.js';
-import type { TaintEngine } from './engine.js';
+import { isStructural, type TaintEngine } from './engine.js';
 import { EMPTY_ENV, anyElement, inside, select, selectedIndex, whole, type Mode, type Path } from './model.js';
 import { FORM_TYPES, FORMS, ROUTE_CONTAINERS, ROUTER, type SourceMatch } from './sources.js';
 import type { TemplateIndex } from './template-index.js';
@@ -187,6 +187,32 @@ export class TemplateValues {
       }
     }
     return found;
+  }
+
+  /** Template calls of a SignalStore method: `(click)="store.setHtml(value)"`. */
+  visitStoreCallers(owner: { part: ts.CallExpression; name: string }, index: number, param: string, path: Path, mode: Mode): boolean {
+    let found = false;
+    for (const { ast, scope } of this.index.callsNamed(owner.name)) {
+      const arg = ast.args[index];
+      if (!arg || !this.storeMember(ast.receiver, scope)?.def.parts.has(owner.part)) continue;
+      found = true;
+      this.visit({ ast: arg, scope }, this.engine.extend(path, 'argument', this.locate({ ast, scope }), `passed as '${param}' to ${owner.name}() in a template`, param), mode);
+    }
+    return found;
+  }
+
+  /** `store.a.b` where `store` is a component member holding a SignalStore. */
+  private storeMember(ast: AST, scope: TemplateValue['scope']) {
+    const keys: string[] = [];
+    let a = unwrap(ast);
+    while (isRead(a) && !isOwnMember(a)) {
+      const name = readName(a);
+      if (!name) return undefined;
+      keys.unshift(name);
+      a = unwrap(a.receiver);
+    }
+    const def = keys.length && isRead(a) ? this.engine.stores.storeOfDeclaration(this.memberSymbol(a, scope)?.valueDeclaration) : undefined;
+    return def && { def, keys };
   }
 
   private targets(call: TemplateCall, fn: ts.SignatureDeclaration): boolean {
@@ -427,7 +453,10 @@ export class TemplateValues {
     if (sym && decl && symbols.isProjectNode(decl)) {
       const signal = engine.signalOf(sym);
       if (signal && mode === 'value') return engine.visitSignalOf(signal, loc, path);
-      if (!isOwnMember(a) && ts.isPropertySignature(decl) && mode === 'value' && !engine.hasWrites(sym)) return container();
+      if (!isOwnMember(a) && isStructural(decl) && mode === 'value') {
+        container();
+        return engine.visitFieldWrites(sym, path);
+      }
       return engine.visitDeclaration(decl, sym, loc, EMPTY_ENV, path, mode);
     }
     if (isOwnMember(a)) return engine.unresolved(`'${name}' is not a visible member of ${scope.model.component}`, loc);
@@ -442,6 +471,8 @@ export class TemplateValues {
     const callee = unwrap(a.receiver);
     if (!isRead(callee) || this.variable(callee, scope)) return engine.unsupported('call of a computed function in a template', loc);
     const name = readName(callee) ?? '?';
+    const store = this.storeMember(callee, scope);
+    if (store) return engine.stores.visitMember(store.def, store.keys, a.args.map((ast) => ({ ast, scope })), EMPTY_ENV, loc, selected);
     const sym = this.memberSymbol(callee, scope);
     const decl = sym?.valueDeclaration;
     if (sym && !a.args.length) {
