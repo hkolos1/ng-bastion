@@ -172,7 +172,7 @@ export class HomePage {
   protected readonly landing = LANDING;
   protected readonly enginePoints: [string, string][] = [
     ['Symbols, not names', 'APIs are identified through the TypeScript TypeChecker, with import-based fallback when dependencies are not installed.'],
-    ['Across your codebase', 'Arguments, returns, class fields and injected services across files, plus selected RxJS operators and signals.'],
+    ['Across your codebase', 'Arguments, returns, class fields, injected services and component inputs across files, plus RxJS operators, signals and NgRx stores.'],
     ['Context-aware sanitizers', 'An HTML sanitizer does not make a URL safe; bypassSecurityTrust* never counts as sanitization.'],
     ['Bounded and explicit', 'Depth, call-site and time limits; when one is hit you get a diagnostic, not silence.'],
   ];

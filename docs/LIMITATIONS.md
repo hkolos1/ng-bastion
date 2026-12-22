@@ -62,8 +62,8 @@ pages (and `ngbastion explain <ID>`) repeat the rule-specific items below.
 
 ### NGB001 — Unsafe HTML trust bypass
 
-- Values coming from component `input()`s or `@Input()`s are reported as unresolved (the parent binding is not followed).
-- Data flowing through unmodeled libraries is propagated with reduced confidence; data stored in Maps, global state libraries (NgRx, NGXS) or closures is not followed.
+- Component inputs are followed to the parents in the scanned project; without a visible parent, or when the router or `createComponent()` sets them, they are reported as unresolved.
+- Data flowing through unmodeled libraries is propagated with reduced confidence; NgRx Store and SignalStore state is followed; data stored in Maps, closures or other state libraries (NGXS, Akita, ComponentStore) is not.
 - Validation is credited only when it limits the value to a constant allowlist (`ALLOWED.includes(html)`). Host, scheme or pattern checks do not make markup safe; a sanitizing helper must be listed in `trustedSanitizers`.
 
 Possible false positives:
@@ -167,6 +167,7 @@ Possible false positives:
 Possible false positives:
 
 - Destinations already validated by a server-side allowlist before reaching the client.
+- `location.href = this.router.url` is not reported: Angular always serializes it as a path on the current origin. A copy kept in a property is still reported.
 - Weak checks such as `url.includes("example.com")` on a string, `startsWith("https://example.com")` without a trailing slash, or patterns with unescaped dots lower the confidence but are still reported because they are bypassable (`https://evil.example/?example.com`, `https://example.com.evil.example`).
 
 ### NGB012 — Unsafe navigation scheme
@@ -179,6 +180,7 @@ Possible false positives:
 Possible false positives:
 
 - Constant `javascript:void(0)` links are not reported; only dynamic values or dynamic `javascript:` construction are.
+- `location.href = this.router.url` is not reported: Angular always serializes it as a path on the current origin. A copy kept in a property is still reported.
 
 ### NGB013 — Credential forwarding risk
 

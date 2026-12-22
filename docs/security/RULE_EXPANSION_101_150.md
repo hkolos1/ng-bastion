@@ -79,6 +79,10 @@ False positives found and fixed, each with a regression test:
 - NGB119 reported local key derivation with the `prf` extension.
 - NGB144 reported file names whose extension comes from a server-side table.
 
+- NGB142 treated the content of a file as attacker-controlled when only its path was.
+- NGB017 reported every field of an object that also has a `password` field.
+- URL rules reported destinations limited by an allowlist, a same-origin check or a project validator.
+
 Missed findings that were fixed:
 
 - Server rules found nothing when `@types/node` and `@types/express` were installed.

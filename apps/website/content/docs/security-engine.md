@@ -58,13 +58,24 @@ Calls into unmodeled libraries propagate from their arguments **with reduced con
 | `of`, `from`, `defer`, `asObservable()`, `toObservable()` | Followed |
 | `merge`, `concat`, `race` | Union of the input observables (precise) |
 | `combineLatest`, `forkJoin`, `zip` | Any input may reach any element of the emitted tuple/object (element-insensitive approximation, lowers confidence) |
+| `withLatestFrom`, `combineLatestWith`, `mergeWith`, `concatWith`, `pairwise` | Followed; tuple elements separately |
+| `scan`, `reduce`, `mergeScan`, `switchScan` | Follows the seed and the accumulator's return value |
+| `toArray`, `bufferTime` | Pass-through into an array |
 | `Subject`, `BehaviorSubject`, `ReplaySubject`, `AsyncSubject`, `EventEmitter` | All `.next()` / `.emit()` calls, plus the initial value |
 
-Any other operator or factory (`scan`, `withLatestFrom`, `interval`, …) stops the trace with an `unsupported-construct` diagnostic.
+Any other operator or factory (`expand`, `window`, `interval`, …) stops the trace with an `unsupported-construct` diagnostic.
 
 ### Signals
 
-`signal()` with its initial value and every `.set()` / `.update()`; `computed()`; `linkedSignal()`; `toSignal()` (including `initialValue`); `asReadonly()`. Component `input()` and `model()` values come from parent bindings, which are not followed: they are reported as unresolved.
+`signal()` with its initial value and every `.set()` / `.update()`; `computed()`; `linkedSignal()`; `toSignal()` (including `initialValue`); `asReadonly()`. 
+
+### Component inputs
+
+`@Input()`, `input()` and `model()` are followed to every matching parent template binding in the project, to `setInput()` calls and to the default value. A component without a visible parent is reported as unresolved.
+
+### State stores
+
+NgRx Store (`select`, `selectSignal`, `createSelector`, `createFeature`, `createReducer`, `ofType`) and SignalStore (`withState`, `withComputed`, `withMethods`, `patchState`) are followed per state field, from the selector to the action payload or state update that wrote it.
 
 ### Sanitizers and trust boundaries
 

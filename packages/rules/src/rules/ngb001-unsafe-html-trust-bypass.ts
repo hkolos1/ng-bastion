@@ -20,8 +20,8 @@ export const ngb001 = defineRule({
         'Recognized sanitizers: `DomSanitizer.sanitize(SecurityContext.HTML, …)`, `DOMPurify.sanitize()`, functions listed in `trustedSanitizers`. URL encoding (`encodeURIComponent()`, `encodeURI()`) is not HTML escaping: such flows are still reported, with lowered confidence',
       ],
       limitations: [
-        'Values coming from component `input()`s or `@Input()`s are reported as unresolved (the parent binding is not followed).',
-        'Data flowing through unmodeled libraries is propagated with reduced confidence; data stored in Maps, global state libraries (NgRx, NGXS) or closures is not followed.',
+        'Component inputs are followed to the parents in the scanned project; without a visible parent, or when the router or `createComponent()` sets them, they are reported as unresolved.',
+        'Data flowing through unmodeled libraries is propagated with reduced confidence; NgRx Store and SignalStore state is followed; data stored in Maps, closures or other state libraries (NGXS, Akita, ComponentStore) is not.',
         'Validation is credited only when it limits the value to a constant allowlist (`ALLOWED.includes(html)`). Host, scheme or pattern checks do not make markup safe; a sanitizing helper must be listed in `trustedSanitizers`.',
       ],
       falsePositives: [

@@ -330,7 +330,7 @@
   .hero ngb-bastion-scene { grid-area: 1 / 2 / span 2; align-self: center; margin-right: calc(-1 * clamp(0rem, (100vw - var(--shell)) / 2, 8rem)); }
   .hero-stats { align-self: start; }
   .hero h1 { margin: 0; font-size: var(--text-display); letter-spacing: var(--tracking-display); line-height: 1.12; font-weight: 600; max-width: none; }
-  .hero .lead { margin: 0; max-width: 29rem; }
+  .hero .lead { margin: 0; max-width: 32rem; }
   .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   @media (max-width: 1080px) {
     .hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--space-5); padding-top: var(--space-7); }

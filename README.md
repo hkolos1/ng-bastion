@@ -57,6 +57,8 @@ HIGH     NGB001  Unsafe HTML trust bypass  confidence: high · dataflow
 - **Selected RxJS and signals support**: `map`, `switchMap`/`mergeMap`/`concatMap`/`exhaustMap`,
   `tap`/`filter`/`take`…, `catchError`, `startWith`, `of`/`from`/`defer`, Subjects, `signal`,
   `computed`, `linkedSignal`, `toSignal`, `toObservable`, `firstValueFrom`.
+- **Component inputs and stores**: `@Input()` / `input()` back to parent templates, NgRx Store and SignalStore per
+  state field.
 - **Source-to-sink traces** with file, line, symbol and transformation for every data-flow finding.
 - **Severity and confidence are separate**; heuristic findings are labelled as such.
 - **Bounded analysis**: depth, call-site, file-hop, node and time limits; when one is hit you get an

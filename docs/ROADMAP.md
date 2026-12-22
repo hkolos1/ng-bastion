@@ -30,6 +30,5 @@ The registry contains NGB001–NGB150. The expansion audit records the rule batc
 
 ## Next candidates (post 0.1.0)
 
-- More RxJS operators (`combineLatest`, `withLatestFrom`, `scan`) and NgRx selectors
-- Following `input()` bindings from parent templates
-- Guard credit for validation helpers via function summaries
+- Guard credit for RxJS `filter()` and checks made by a caller
+- NGXS, ComponentStore and NgRx entity adapters

@@ -66,3 +66,15 @@ Diagnostics on these projects: `unresolved-imports` (dependencies not installed)
 `unsupported-construct` (RxJS operators outside the model), `analysis-incomplete` (one trace limit
 hit in bitwarden/clients) and `csp-not-assessed`. Synthetic fixtures and five projects do not show a
 false-positive rate; treat the new heuristic rules (warnings in `recommended`) accordingly.
+
+## Real-world check (150 rules)
+
+Same method: public projects cloned without dependencies, every rule enabled, `minConfidence: low`, one
+machine, `scan()` wall time. The middle column runs the old rules on the new engine.
+
+| Project | 100 rules, before | 100 rules, input and store tracing | 150 rules |
+|---|---:|---:|---:|
+| ghostfolio (Nx, Angular + NestJS), median of 3 | 3.46 s | 3.77 s | 4.74 s |
+| bitwarden/clients (whole monorepo, 5,146 analyzed files), one run | not measured | not measured | 57 s |
+
+The review of the findings is in [Rule expansion 101–150](security/RULE_EXPANSION_101_150.md#validation-on-public-projects).
