@@ -325,16 +325,17 @@
   .section-head h2 { margin: 0; }
   .section-head p { margin: 0; }
 
-  .hero { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: 2fr 1fr; column-gap: clamp(1rem, 2vw, 2rem); row-gap: var(--space-6); padding-block: clamp(2rem, 4vw, 3.5rem) var(--space-7); }
+  .hero { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: 2fr 1fr; column-gap: clamp(3rem, 5vw, 5rem); row-gap: var(--space-6); padding-block: clamp(2rem, 4vw, 3.5rem) var(--space-7); }
   .hero-copy { display: grid; gap: var(--space-5); align-content: end; }
   .hero ngb-bastion-scene { grid-area: 1 / 2 / span 2; align-self: center; margin-right: calc(-1 * clamp(0rem, (100vw - var(--shell)) / 2, 8rem)); }
   .hero-stats { align-self: start; }
   .hero h1 { margin: 0; font-size: var(--text-display); letter-spacing: var(--tracking-display); line-height: 1.12; font-weight: 600; max-width: none; }
-  .hero .lead { margin: 0; max-width: 34rem; }
+  .hero .lead { margin: 0; max-width: 29rem; }
   .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  @media (max-width: 960px) {
+  @media (max-width: 1080px) {
     .hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--space-5); padding-top: var(--space-7); }
     .hero ngb-bastion-scene { grid-area: auto; margin-right: 0; }
+    .hero .lead { max-width: 34rem; }
   }
 
   .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
