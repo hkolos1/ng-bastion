@@ -35,6 +35,25 @@ function nameUse(ctx: AnalysisContext, value: ts.Expression, file: ts.ParameterD
   return use === 'exact' && otherParts ? 'combined' : use;
 }
 
+/** The stored name ends in an extension the server chose: `… + '.png'`, `… + '.' + EXTENSIONS[file.mimetype]`. */
+function serverExtension(ctx: AnalysisContext, value: ts.Expression, file: ts.ParameterDeclaration): boolean {
+  const t = ctx.ts;
+  const parts = (expr: ts.Expression): (ts.Expression | string)[] => {
+    const e = strip(ctx, initializerOf(ctx, expr));
+    if (t.isStringLiteralLike(e)) return [e.text];
+    if (t.isBinaryExpression(e) && e.operatorToken.kind === t.SyntaxKind.PlusToken) return [...parts(e.left), ...parts(e.right)];
+    if (t.isTemplateExpression(e)) return [e.head.text, ...e.templateSpans.flatMap((s) => [...parts(s.expression), ...(s.literal.text ? [s.literal.text] : [])])];
+    return [e];
+  };
+  const all = parts(value);
+  const last = all.at(-1);
+  if (typeof last === 'string') return /\.\w+$/.test(last);
+  const before = all.at(-2);
+  if (!last || typeof before !== 'string' || !before.endsWith('.')) return false;
+  // A lookup in a server-side table; `file.mimetype.split('/')[1]` is still the client's choice.
+  return t.isElementAccessExpression(last) && !new RegExp(`\\b${file.name.getText()}\\b`).test(last.expression.getText()) && nameUse(ctx, last.expression, file) === undefined;
+}
+
 export const ngb144 = defineRule({
   meta: {
     id: 'NGB144',
@@ -50,6 +69,7 @@ export const ngb144 = defineRule({
       patterns: [
         '`multer.diskStorage({ filename: (req, file, cb) => cb(null, file.originalname) })` — medium; high when the `multer()` that uses it sets `preservePath: true`',
         '`originalname` combined with a unique part, or only `path.extname(file.originalname)` — low (the client still picks the type)',
+        "Not reported when a unique name ends in an extension chosen by the server (`'.png'`, `'.' + EXTENSIONS[file.mimetype]`)",
         "Not reported when the callback is guarded by an extension check or the `fileFilter` of the `multer()` using the storage inspects `originalname` / the extension",
         '`multer()`, `multer({ storage: multer.memoryStorage() })` and `fileUpload()` (`express-fileupload`, without `useTempFiles`) without `limits.fileSize` — medium; instances used only for `.none()` are ignored',
       ],
@@ -140,6 +160,7 @@ export const ngb144 = defineRule({
         const use = nameUse(ctx, n.arguments[1], file);
         if (!use || ctx.flow.guards(n).some((g) => CHECKS_NAME.test(g.condition.getText()))) return;
         const traversal = preserved && use !== 'extension';
+        if (use === 'combined' && !traversal && serverExtension(ctx, n.arguments[1], file)) return;
         findings.push({
           node: n,
           message: traversal ? "Uploads are stored under the client's file name while preservePath keeps its folders; '../' in the name writes outside the upload folder."

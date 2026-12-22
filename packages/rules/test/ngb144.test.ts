@@ -73,4 +73,13 @@ export const a = multer();
 export const b = multer.diskStorage({ filename: (req: unknown, file: { originalname: string }, cb: (e: null, n: string) => void) => cb(null, file.originalname) });`,
     })).toEqual([]);
   });
+
+  it('false-positive regression: unique names with an extension chosen by the server', async () => {
+    const run = (name: string) => findings('NGB144', {
+      'src/server.ts': `${IMPORTS}const EXT: Record<string, string> = { 'image/png': 'png' };
+export const s = multer.diskStorage({ filename: (req, file, cb) => { const ext = EXT[file.mimetype]; const base = file.originalname; cb(null, ${name}); } });`,
+    });
+    for (const name of ["base + '-' + Date.now() + '.' + ext", '`${base}-${Date.now()}.${ext}`', "Date.now() + base + '.png'"]) expect(await run(name), name).toEqual([]);
+    for (const name of ["Date.now() + '.' + base", "Date.now() + '-' + base + ext", "base + Date.now() + '.' + file.mimetype.split('/')[1]", "Date.now() + '.' + base.split('.')[1]"]) expect(await run(name), name).toHaveLength(1);
+  });
 });
