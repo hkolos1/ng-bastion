@@ -1,5 +1,35 @@
 # ngbastion
 
+## 0.4.0
+
+### Minor Changes
+
+- 150 rules, data flow through component inputs and state stores, and an ESLint plugin.
+  
+  - **Fixed:** server rules (NGB061, NGB069, NGB076, NGB077, NGB078 and others) silently found nothing in projects with `@types/node` and `@types/express` installed. Expect new findings in server code after upgrading.
+  - 50 new rules, NGB101–NGB150: UI libraries, identity and client state, backend services and AI SDKs, Electron / Capacitor / Ionic, and server / BFF code.
+  - Values are followed through `@Input()` / `input()` / `model()`, more RxJS operators, NgRx Store and SignalStore.
+  - Allowlists, same-origin checks and small project validators are credited when they are proven to hold.
+  - New package `@ngbastion/eslint-plugin` shows the same findings in ESLint 9 / 10 and in editors.
+  - Scans take longer, mostly because of the new rules: 3.5 s before and 4.7 s now on a mid-size Nx project.
+
+### Patch Changes
+
+- Updated dependencies [dac8dc3]
+- Updated dependencies [f8e7985]
+- Updated dependencies [4fdc384]
+- Updated dependencies [ec5f4fd]
+- Updated dependencies [8334f16]
+- Updated dependencies [e7ad640]
+- Updated dependencies [6f4bc50]
+- Updated dependencies [5ffd1b1]
+- Updated dependencies [6671082]
+- Updated dependencies [b2a1df6]
+  - @ngbastion/rules@0.4.0
+  - @ngbastion/core@0.4.0
+  - @ngbastion/config@0.4.0
+  - @ngbastion/plugin-api@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

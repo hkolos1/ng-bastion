@@ -1,6 +1,6 @@
 {
   "name": "@ngbastion/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "NgBastion type-aware data-flow security engine.",
   "license": "MIT",
   "repository": {

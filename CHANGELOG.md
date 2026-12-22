@@ -4,6 +4,20 @@ All notable changes to NgBastion are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/);
 user-visible changes are tracked with [Changesets](.changeset).
 
+## 0.4.0 — 2026-12-22
+
+150 rules, data flow through component inputs and state stores, and an ESLint plugin.
+
+- **Fixed:** server rules (NGB061, NGB069, NGB076, NGB077, NGB078 and others) silently found nothing in projects
+  with `@types/node` and `@types/express` installed. Expect new findings in server code after upgrading.
+- Fix false positives in NGB011, NGB012, NGB017, NGB026, NGB061, NGB069, NGB090, NGB093 and others.
+- Add 50 rules, NGB101–NGB150: UI libraries, identity and client state, backend services and AI SDKs,
+  Electron / Capacitor / Ionic, and server / BFF code.
+- Follow values through `@Input()` / `input()` / `model()`, more RxJS operators, NgRx Store and SignalStore.
+- Credit allowlists, same-origin checks and small project validators when they are proven to hold.
+- Add `@ngbastion/eslint-plugin`: the same findings in ESLint 9 / 10 and in editors.
+- Scans take longer, mostly because of the new rules: 3.5 s before and 4.7 s now on a mid-size Nx project.
+
 ## 0.3.0 — 2026-11-23
 
 - Expose six experimental browser-agent tools and add live NGB018 TypeScript analysis and downloadable HTML reports to the playground.

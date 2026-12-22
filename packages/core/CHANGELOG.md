@@ -1,5 +1,27 @@
 # @ngbastion/core
 
+## 0.4.0
+
+### Minor Changes
+
+- f8e7985: Follow data through component inputs, more RxJS operators and state stores.
+  
+  - `@Input()`, `input()` and `model()` are traced to the parent template bindings and `setInput()` calls. A component without a visible parent stays unresolved.
+  - `scan`, `reduce`, `mergeScan`, `switchScan`, `withLatestFrom`, `combineLatestWith`, `mergeWith`, `concatWith`, `pairwise`, `toArray` and `bufferTime` are modeled. Tuple elements and object fields are followed separately.
+  - NgRx selectors, reducers and action payloads, and `@ngrx/signals` stores are traced per state field.
+  - The content of a file read through Node's `fs` no longer inherits the taint of its path.
+- 4fdc384: New package `@ngbastion/eslint-plugin`: NgBastion findings in ESLint 9 and 10, and therefore in VS Code and WebStorm. `configs.recommended` and `configs.strict` follow the NgBastion presets, each rule is an ESLint rule, and all rules share one cross-file analysis per TypeScript program. After an edit only the open file is analyzed, still tracing data through the whole program.
+  
+  `@ngbastion/core` adds `scanProgram()` to analyze an existing `ts.Program` synchronously, `@ngbastion/config` adds `resolveConfigSync()` for presets, and rules can declare `wholeProgram` when they depend on index entries of other files. File lookups by rules are faster.
+- ec5f4fd: Server rules now work in projects that have `@types/node` and `@types/express` installed. Type origins named the typings package (`@types/node`) instead of the module (`fs`, `express`), so NGB061, NGB069, NGB076, NGB077, NGB078 and other server rules silently found nothing there. Expect new findings in server code on upgrade.
+
+### Patch Changes
+
+- b2a1df6: Fix false positives found while validating NGB051–NGB100 on ten public projects: a verification result returned through a shorthand property counts as used (NGB090), server-sent event streams are not HTML responses (NGB069), and actions owned by the repository's own owner are reported with low severity and confidence instead of as third-party code (NGB093), and `HttpParams` / `URLSearchParams` objects used only as a request body are not URL parameters (NGB017).
+- Updated dependencies [4fdc384]
+  - @ngbastion/config@0.4.0
+  - @ngbastion/plugin-api@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes
