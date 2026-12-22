@@ -38,6 +38,18 @@ export class Index implements CodeIndex {
     for (const f of files) visit(f);
   }
 
+  /** The same index listing only nodes that match; `callsTo` still covers every file. */
+  restrictedTo(match: (node: ts.Node) => boolean): CodeIndex {
+    return {
+      calls: this.calls.filter(match),
+      newExpressions: this.newExpressions.filter(match),
+      assignments: this.assignments.filter(match),
+      classes: this.classes.filter(match),
+      stringLiterals: this.stringLiterals.filter(match),
+      callsTo: (declaration) => this.callsTo(declaration),
+    };
+  }
+
   callsTo(declaration: ts.SignatureDeclaration): readonly (ts.CallExpression | ts.NewExpression)[] {
     if (!this.callsByDecl) {
       this.callsByDecl = new Map();
