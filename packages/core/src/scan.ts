@@ -12,6 +12,7 @@ import {
   type AnalysisDiagnostic,
   type Confidence,
   type EvidenceKind,
+  type RuleFinding,
   type RuleMetadata,
   type SecurityRule,
   type Severity,
@@ -22,7 +23,7 @@ import type { ResolvedConfig, RuleLevel } from '@ngbastion/config';
 import { fingerprintBase, hashIdentity, operationAnchor } from './fingerprint.js';
 import { Index } from './code-index.js';
 import { Flow } from './flow.js';
-import { createInMemoryProgram, createProjectProgram } from './program.js';
+import { createInMemoryProgram, createProjectProgram, targetOfProgram } from './program.js';
 import { Symbols } from './symbols.js';
 import { TaintEngine } from './taint/engine.js';
 import { extractTemplates } from './templates.js';
@@ -113,6 +114,8 @@ export interface ScanResult {
   findings: Finding[];
   suppressed: Finding[];
   diagnostics: ScanDiagnostic[];
+  /** External template file → component classes that use it. Only set when an existing program is analyzed. */
+  externalTemplates?: ReadonlyMap<string, RelativeLocation[]>;
   stats: { filesAnalyzed: number; templatesAnalyzed: number; traces: number; truncatedTraces: number; hiddenBelowConfidence: number };
   gate: { failOn: Severity | 'none'; minConfidence: Confidence; failed: boolean; failingFindings: number };
 }
@@ -128,11 +131,34 @@ export interface ScanOptions {
   now?: Date;
   toolVersion?: string;
   captureTraceContext?: boolean;
+  /** Analyze this existing program instead of creating one per project. Use `scanProgram`, which also validates it. */
+  program?: ts.Program;
+  /**
+   * Absolute path of the only file to report on. Rules without `wholeProgram` see the calls, classes and
+   * templates of this file only. Data flow is still traced through the whole program. Faster, for editors.
+   */
+  focusFile?: string;
 }
 
 const SUPPRESS_RE = /ngbastion-ignore(-next-line)?\s+([A-Z][A-Z0-9_-]*\d+(?:\s*,\s*[A-Z][A-Z0-9_-]*\d+)*)(?:\s+--\s*(.*?))?\s*(?:\*\/|-->)?\s*$/;
 
 export async function scan(options: ScanOptions): Promise<ScanResult> {
+  const steps = scanSteps(options);
+  let step = steps.next();
+  while (!step.done) {
+    try {
+      step = steps.next(await step.value);
+    } catch (e) {
+      step = steps.throw(e);
+    }
+  }
+  return step.value;
+}
+
+type RuleOutput = ReturnType<SecurityRule['analyze']>;
+
+/** The scan itself. Yields each rule's output so `scan` can await it and `scanProgram` can stay synchronous. */
+export function* scanSteps(options: ScanOptions): Generator<RuleOutput, ScanResult, RuleFinding[]> {
   const started = Date.now();
   const now = options.now ?? new Date();
   const { config } = options;
@@ -187,7 +213,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     diagnostics.push({ code: 'angular-version-unknown', level: 'info', message: '@angular/core version could not be determined (dependencies not installed?)' });
   }
 
-  let projects = workspace.projects;
+  let projects = options.program ? [targetOfProgram(options.program, workspace)] : workspace.projects;
   if (config.projects.length) {
     for (const name of config.projects) {
       if (!projects.some((p) => p.name === name)) {
@@ -213,8 +239,8 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const isExcluded = picomatch(config.exclude.length ? config.exclude : ['\0'], { dot: true });
   const isIncluded = config.include.length ? picomatch(config.include, { dot: true }) : () => true;
   const rel = (f: string) => path.relative(root, f).split(path.sep).join('/');
-  /** Directory listings, shared by all rules and projects of this scan. */
-  const listings = new Map<string, string[]>();
+  /** Directory listings (absolute path, path relative to the directory), shared by all rules and projects of this scan. */
+  const listings = new Map<string, (readonly [file: string, relative: string])[]>();
 
   const all: Finding[] = [];
   const evaluated = new Set<string>();
@@ -226,6 +252,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const unsupported = new Map<string, number>();
   const unresolvedModules = new Set<string>();
   let templatesAnalyzed = 0;
+  const externalTemplates = new Map<string, RelativeLocation[]>();
   const analyzedFiles = new Set<string>();
   const projectSettings: string[] = [];
   const traceFiles = new Map<string, ts.SourceFile>();
@@ -234,9 +261,9 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
 
   for (const target of projects) {
     const projectDiagnostics: WorkspaceDiagnosticSink = [];
-    const program = memory
+    const program = options.program ?? (memory
       ? createInMemoryProgram(Object.fromEntries([...memory].filter(([k]) => k.endsWith('.ts'))), root)
-      : createProjectProgram(target, projectDiagnostics);
+      : createProjectProgram(target, projectDiagnostics));
     diagnostics.push(...projectDiagnostics.map((d) => ({ ...d, project: target.name })));
     const settings = JSON.stringify([target.name, target.angularProject, program.getCompilerOptions()], (_key, value) =>
       typeof value === 'string' && path.isAbsolute(value) ? rel(value) : value);
@@ -270,6 +297,11 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     const report = (d: AnalysisDiagnostic) => diagnostics.push({ ...d, project: target.name, ...(d.file ? { file: rel(d.file) } : {}) });
     const { templates, userInput } = extractTemplates(index.classes, symbols, readFile, report);
     templatesAnalyzed += templates.length;
+    for (const t of options.program ? templates : []) {
+      if (t.inline) continue;
+      const { file, ...region } = locationOf(t.classNode.name ?? t.classNode);
+      externalTemplates.set(rel(t.file), [...(externalTemplates.get(rel(t.file)) ?? []), { file: rel(file), ...region }]);
+    }
     const engine = new TaintEngine(symbols, index, flow, config.limits, userInput, config.trustedSanitizers, Date.now());
     summaries.push({ name: target.name, root: rel(target.root) || '.', kind: target.kind, files: sourceFiles.length, templates: templates.length });
 
@@ -281,18 +313,27 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
       ...(target.indexHtml ? { indexHtml: target.indexHtml } : {}),
       ...(target.angularProject ? { angularProject: target.angularProject } : {}),
     };
-    const filesUnder = (dir: string): string[] => {
-      if (memory) return [...memory.keys()];
+    const filesUnder = (dir: string) => {
       let list = listings.get(dir);
-      if (!list) listings.set(dir, (list = listFiles(dir, () => true)));
+      if (!list) {
+        const files = memory ? [...memory.keys()].filter((f) => f.startsWith(dir + path.sep) || dir === root) : listFiles(dir, () => true);
+        listings.set(dir, (list = files.map((f) => [f, path.relative(dir, f).split(path.sep).join('/')] as const)));
+      }
       return list;
     };
     const globIn = (dir: string, glob: string): string[] => {
       const match = picomatch(glob, { dot: true });
-      return filesUnder(dir).filter((f) => (f.startsWith(dir + path.sep) || dir === root) && match(path.relative(dir, f).split(path.sep).join('/')) && !isExcluded(rel(f)));
+      return filesUnder(dir).filter(([f, relative]) => match(relative) && !isExcluded(rel(f))).map(([f]) => f);
     };
     const findFiles = (glob: string): string[] => globIn(target.root, glob);
     const findWorkspaceFiles = (glob: string): string[] => globIn(root, glob);
+
+    const focus = options.focusFile === undefined ? undefined : path.resolve(options.focusFile);
+    const inFocus = (n: ts.Node) => path.resolve(n.getSourceFile().fileName) === focus;
+    const everything = { index, templates };
+    const focused = focus === undefined
+      ? everything
+      : { index: index.restrictedTo(inFocus), templates: templates.filter((t) => inFocus(t.classNode)) };
 
     for (const { rule, level, severity, options: ruleOptions } of enabled) {
       const context: AnalysisContext = {
@@ -302,8 +343,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
         checker,
         project,
         sourceFiles,
-        templates,
-        index,
+        ...(rule.wholeProgram ? everything : focused),
         taint: engine,
         symbols,
         flow,
@@ -316,7 +356,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
       };
       let results;
       try {
-        results = await rule.analyze(context);
+        results = yield rule.analyze(context);
         evaluated.add(rule.meta.id);
       } catch (e) {
         diagnostics.push({ code: 'rule-failed', level: 'error', project: target.name, message: `${rule.meta.id} failed: ${(e as Error).stack ?? String(e)}` });
@@ -486,6 +526,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     tool: { name: 'NgBastion', version: options.toolVersion ?? ENGINE_VERSION, pluginApiVersion: PLUGIN_API_VERSION },
     workspaceRoot: root,
     ...(options.captureTraceContext ? { traceContext } : {}),
+    ...(options.program ? { externalTemplates } : {}),
     comparisonCoverage: { projectSettings: projectSettings.sort(), files: [...new Set([...observed, ...analyzedFiles].map(rel))].sort(), hidden: hiddenIds },
     ruleCoverage: { available: known.size, evaluated: [...evaluated] },
     startedAt: new Date(started).toISOString(),

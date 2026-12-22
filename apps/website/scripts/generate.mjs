@@ -413,7 +413,7 @@ function render(slug, text, file) {
 /** Sidebar: same structure as the previous documentation site. */
 const nav = [
   { label: 'Getting started', items: ['docs', 'docs/getting-started/installation', 'docs/getting-started/first-scan', 'docs/getting-started/reading-findings', 'docs/getting-started/compatibility'] },
-  { label: 'Reference', items: ['docs/cli-reference', 'docs/configuration', 'docs/security-engine', 'docs/reports', 'docs/webmcp', 'docs/baselines', 'docs/git-comparison', 'docs/plugin-api', 'docs/ci-cd', 'docs/limitations'] },
+  { label: 'Reference', items: ['docs/cli-reference', 'docs/configuration', 'docs/eslint', 'docs/security-engine', 'docs/reports', 'docs/webmcp', 'docs/baselines', 'docs/git-comparison', 'docs/plugin-api', 'docs/ci-cd', 'docs/limitations'] },
   { label: 'Security rules', items: ['rules', ...builtinRules.map((r) => `rules/${r.meta.id.toLowerCase()}`)] },
   { label: 'Project', items: ['docs/contributing', 'docs/security-policy', 'changelog', 'playground'] },
 ];

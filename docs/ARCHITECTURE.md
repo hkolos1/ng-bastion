@@ -25,7 +25,9 @@
 ```
 
 The engine has no CLI concerns (no process exit, no terminal output) and accepts in-memory files,
-so future ESLint plugins, IDE integrations and the website generator reuse it unchanged.
+so the website generator reuses it unchanged. `scanProgram()` runs the same pipeline synchronously on an
+existing `ts.Program`; `@ngbastion/eslint-plugin` uses it. That package bundles the engine, so that the
+engine and typescript-eslint share the user's `typescript` instance (`SyntaxKind` values differ between releases).
 
 ## Scan pipeline (`packages/core/src/scan.ts`)
 

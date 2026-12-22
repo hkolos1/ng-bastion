@@ -78,4 +78,6 @@ Validation at load time (exit code `2` on failure):
 | `readFile()`, `findFiles()` | Read-only access to non-TypeScript files inside the workspace |
 | `diagnostic()` | Report a limitation or unsupported construct |
 
+Set `wholeProgram: true` next to `analyze` when a finding depends on `index` or `templates` entries of other files, for example "a sanitizer is registered somewhere". Editor integrations may otherwise narrow both to the edited file.
+
 A finding needs a `node` or `location`, a `message`, a `confidence` and an `evidenceKind`. Include a `trace` only with steps that were actually observed.

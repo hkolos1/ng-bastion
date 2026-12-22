@@ -99,6 +99,7 @@ export const ngb055 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const t = ctx.ts;
     if (!hasSsr(ctx)) return [];

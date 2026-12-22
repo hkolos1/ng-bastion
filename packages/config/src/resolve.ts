@@ -123,10 +123,30 @@ export async function resolveConfig(
   config: NgBastionConfig,
   options: { file?: string; cwd: string; overrides?: ConfigOverrides; now?: Date },
 ): Promise<ResolvedConfig> {
-  const effective: NgBastionConfig = { ...config, extends: config.extends ?? ['recommended'] };
   const source = options.file ?? '<defaults>';
   const dir = options.file ? path.dirname(options.file) : options.cwd;
-  const layers = await collectLayers(effective, source, dir, options.file ? [options.file] : []);
+  const layers = await collectLayers(withDefaultPreset(config), source, dir, options.file ? [options.file] : []);
+  return mergeLayers(layers, options);
+}
+
+/** `resolveConfig` for callers that cannot await (ESLint rules). `extends` may only name built-in presets. */
+export function resolveConfigSync(
+  config: NgBastionConfig,
+  options: { cwd: string; overrides?: ConfigOverrides; now?: Date },
+): ResolvedConfig {
+  const collect = (c: NgBastionConfig, source: string): Layer[] => [
+    ...(c.extends ?? []).flatMap((ext) => {
+      if (!Object.hasOwn(PRESETS, ext)) throw new ConfigError(`cannot extend '${ext}' here; only the presets ${Object.keys(PRESETS).join(', ')} are supported`);
+      return collect(PRESETS[ext]!, `preset:${ext}`);
+    }),
+    { config: c, source, dir: options.cwd },
+  ];
+  return mergeLayers(collect(withDefaultPreset(config), '<defaults>'), options);
+}
+
+const withDefaultPreset = (config: NgBastionConfig): NgBastionConfig => ({ ...config, extends: config.extends ?? ['recommended'] });
+
+function mergeLayers(layers: Layer[], options: { overrides?: ConfigOverrides; now?: Date }): ResolvedConfig {
   const diagnostics: ConfigDiagnostic[] = [];
 
   const resolved: ResolvedConfig = {

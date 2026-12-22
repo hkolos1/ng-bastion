@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_RULE_IDS, ConfigError, PRESETS, loadConfig, resolveConfig, validateConfig } from '../src/index.js';
+import { BUILTIN_RULE_IDS, ConfigError, PRESETS, loadConfig, resolveConfig, resolveConfigSync, validateConfig } from '../src/index.js';
 
 describe('validateConfig', () => {
   it('accepts a complete valid config', () => {
@@ -94,6 +94,13 @@ describe('resolveConfig', () => {
     await expect(resolveConfig({ extends: ['./loop1.json'] }, { cwd: dir, file: path.join(dir, 'x.json') })).rejects.toThrow(/circular/);
     await expect(resolveConfig({ extends: ['@acme/not-installed'] }, { cwd: dir })).rejects.toThrow(ConfigError);
     await expect(resolveConfig({ extends: ['./missing.json'] }, { cwd: dir })).rejects.toThrow(/not found/);
+  });
+
+  it('resolveConfigSync matches resolveConfig for presets and refuses anything that must be loaded', async () => {
+    for (const config of [{}, { extends: ['payments', 'enterprise'], rules: { NGB001: 'warn' as const }, exclude: ['x/**'] }]) {
+      expect(resolveConfigSync(config, { cwd: '/' })).toEqual(await resolveConfig(config, { cwd: '/' }));
+    }
+    expect(() => resolveConfigSync({ extends: ['./shared.json'] }, { cwd: '/' })).toThrow(/only the presets/);
   });
 
   it('loadConfig reports missing explicit files and zero-config defaults', async () => {

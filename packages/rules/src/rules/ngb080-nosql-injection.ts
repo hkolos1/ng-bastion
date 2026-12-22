@@ -98,6 +98,7 @@ export const ngb080 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     if (globalSanitizer(ctx)) return findings;
