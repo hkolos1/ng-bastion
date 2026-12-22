@@ -55,7 +55,7 @@ function pageValue(ctx: AnalysisContext, expr: ts.Node, depth = 0): PageValue | 
   for (const call of electronFiles(ctx).find((f) => f.sf === fn.getSourceFile())?.calls ?? []) {
     if (!call.arguments[index] || ctx.symbols.callee(call)?.declaration !== fn) continue;
     // A validated call site makes the value safe inside the callee.
-    const v = urlValidation(ctx, call, undefined);
+    const v = urlValidation(ctx, call, call.arguments[index]!, { strict: true });
     if (v.scheme === 'strong' || v.host === 'strong') continue;
     const hit = pageValue(ctx, call.arguments[index]!, depth + 1);
     if (hit) return hit;
@@ -119,7 +119,7 @@ export const ngb133 = defineRule({
     for (const { call } of electronCalls(ctx, ['openExternal'])) {
       const value = call.arguments[0];
       if (!value || /^[a-z][\w+.-]*:/i.test(constantPrefix(ctx, value) ?? '')) continue;
-      const v = urlValidation(ctx, call, undefined);
+      const v = urlValidation(ctx, call, value, { strict: true });
       if (v.scheme === 'strong' || v.host === 'strong' || schemeChecked(ctx, call)) continue;
       const custom = v.scheme === 'custom' || v.host === 'custom';
       const guards = v.evidence.map((e) => `guard: ${e}`);

@@ -67,7 +67,7 @@ export function harden(w: BrowserWindow) { w.webContents.setWindowOpenHandler(({
     [`const { protocol } = new URL(url); if (protocol === 'https:' || protocol === 'http:') shell.openExternal(url);`],
     [`if (url.startsWith('https://')) shell.openExternal(url);`],
     [`if (url.startsWith('http')) shell.openExternal(url);`],
-    [`const u = new URL(url); if (!ALLOWED.has(u.origin)) return { action: 'deny' }; shell.openExternal(url);`],
+    [`const ALLOWED = new Set(['https://docs.example.com']); const u = new URL(url); if (!ALLOWED.has(u.origin)) return { action: 'deny' }; shell.openExternal(url);`],
     ['shell.openExternal(`https://docs.example.com/search?q=${encodeURIComponent(url)}`);'],
     [`shell.openExternal('https://docs.example.com');`],
   ])('safe: %s', async (body) => {

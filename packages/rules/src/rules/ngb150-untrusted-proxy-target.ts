@@ -5,7 +5,7 @@ import { returns } from '../shared/functions.js';
 import { objectLiteral, objectProp, urlParts } from '../shared/http.js';
 import { exportOf, fastifyRegistration, functionProp, initializerOf, requestFinding, requestValue } from '../shared/packages.js';
 import { flowFinding, SERVER_SOURCE, taintedFlow } from '../shared/server-flow.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation } from '../shared/url-guards.js';
 
 const MIDDLEWARE = ['createProxyMiddleware', 'legacyCreateProxyMiddleware', 'default'];
 const HTTP_PROXY = ['http-proxy', 'httpxy', 'http-proxy-3'];
@@ -71,15 +71,6 @@ function hostPart(ctx: AnalysisContext, value: ts.Expression): ts.Expression[] {
   return [];
 }
 
-/** Membership test on the value dominates it: `if (!ALLOWED.has(host)) return fallback;`. */
-function allowlisted(ctx: AnalysisContext, node: ts.Node, names: ReadonlySet<string>): boolean {
-  return ctx.flow.guards(node).some((g) => {
-    const text = g.condition.getText();
-    const arg = /\.(?:has|includes)\(\s*([\w$]+)/.exec(text)?.[1];
-    return !!arg && names.has(arg) && g.whenTrue !== text.trim().startsWith('!') && !new RegExp(`(^|[^.\\w$])${arg.replace(/\$/g, '\\$')}\\.(has|includes)\\(`).test(text);
-  });
-}
-
 export const ngb150 = defineRule({
   meta: {
     id: 'NGB150',
@@ -127,9 +118,8 @@ export const ngb150 = defineRule({
           const read = requestValue(ctx, part, target.request);
           const tv = read ? undefined : taintedFlow(ctx, part, { context: 'url', skip: (f) => !SERVER_SOURCE.test(f.source.description) });
           if (!read && !tv) continue;
-          const names = new Set([...valueNames(ctx, target.value, []), ...valueNames(ctx, part, tv?.result.names ?? [])]);
-          const v = urlValidation(ctx, target.value, names);
-          if (v.host === 'strong' || allowlisted(ctx, target.value, names)) continue;
+          const v = urlValidation(ctx, target.value, target.value, { strict: true });
+          if (v.host === 'strong') continue;
           const message = `Request data (${read ? read.getText().slice(0, 60) : tv!.flow.source.description}) chooses the host that ${proxy.api} forwards to (${target.option}); clients can reach internal services through the proxy (SSRF).`;
           const evidence = v.evidence.length ? [`validation seen: ${v.evidence.join('; ')}`] : [];
           const f = read
