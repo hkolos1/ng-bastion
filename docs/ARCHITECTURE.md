@@ -40,7 +40,8 @@ engine and typescript-eslint share the user's `typescript` instance (`SyntaxKind
    string literals. Call-site, write and method-call maps are built lazily, once per scan.
 4. **Templates** — `@Component` metadata (inline or `templateUrl`) is parsed with
    `@angular/compiler`'s `parseTemplate`. Rules get a simplified element/attribute model; the
-   engine gets template user-input bindings (`[(ngModel)]`, `(input)="x = $event.target.value"`).
+   engine gets template user-input bindings (`[(ngModel)]`, `(input)="x = $event.target.value"`) and the
+   parsed template with its variable scopes.
 5. **Rules** run against a read-only `AnalysisContext` (program, checker, index, templates, taint
    analyzer, symbol resolver, guard helpers). A crashing rule becomes an `error` diagnostic.
 6. **Normalization** — relative paths, snippets (redactable), stable fingerprints
@@ -57,7 +58,10 @@ engine and typescript-eslint share the user's `typescript` instance (`SyntaxKind
   `new X()` and import specifiers recover the module. A project function named `eval` or a class
   with a `bypassSecurityTrustHtml` method never matches the real API.
 
-## Taint engine (`taint/engine.ts`)
+## Taint engine (`taint/`)
+
+`engine.ts` walks TypeScript expressions, `template-index.ts` matches component selectors, inputs and
+outputs, `template-values.ts` evaluates template expressions, and `stores.ts` models NgRx and SignalStore.
 
 Demand-driven **backward** analysis: rules ask `trace(sinkArgument, { context })`. The engine walks
 back through:
@@ -68,11 +72,17 @@ back through:
 | function parameters | bound arguments (context-sensitive when entered from a call), otherwise all call sites (≤ `maxCallSites`) and callback references |
 | return values | each `return`, with parameters bound to the call's arguments |
 | class fields / getters / services | initializer + every write anywhere in scope + template user input |
-| interface / DTO fields | taint of the containing object |
+| interface / DTO / object literal fields | the containing object, narrowed to the selected field where the object is visible, plus assignments to that field |
+| tuple elements, destructuring | the selected element or field (up to four levels); `*` when the index is not constant |
+| component and directive inputs | `@Input()`, `input()`, `model()`: every parent template binding that matches the selector and is in the compilation scope, `setInput()`, and the default value. Aliases, transforms, setters and `ngOnChanges` are included. No visible parent means unresolved |
+| template expressions | component members, `@if … as`, `@for`, `@let`, `ng-template` contexts, template references, pipes, `$event` of outputs, and method calls in event handlers |
 | string ops, template literals, `+`, `JSON.*`, `decodeURIComponent`, `URL`, `URLSearchParams` | propagate |
+| `fs` reads (`readFile`, `createReadStream`, `readdir`, `stat` …) | unresolved file content; the taint of the path is not passed on |
 | arrays, `Object.assign`, unmodeled library calls | propagate with an *approximation* (lowers confidence) |
-| RxJS | `subscribe`, `pipe` with `map`, flattening operators, pass-through operators, `catchError`, `startWith`…, `of`/`from`/`defer`, Subjects, `firstValueFrom` |
-| Signals | `signal`/`set`/`update`, `computed`, `linkedSignal`, `toSignal`, `toObservable`; `input()`/`model()` are unresolved (parent-supplied) |
+| RxJS | `subscribe`, `pipe` with `map`, flattening operators, pass-through operators, `catchError`, `startWith`…, `scan`/`reduce`/`mergeScan`/`switchScan`, `withLatestFrom`, `combineLatestWith`, `mergeWith`/`concatWith`, `pairwise`, `toArray`/`bufferTime`, `of`/`from`/`defer`, Subjects, `firstValueFrom` |
+| Signals | `signal`/`set`/`update`, `computed`, `linkedSignal`, `toSignal`, `toObservable`, `signalState` |
+| NgRx Store | `select`, `selectSignal`, `createSelector`, `createFeatureSelector`, `createFeature`, `createReducer`/`on`, `combineReducers`, `ofType`. A state field leads to the initial state and to the payloads of every visible creation of the handled action |
+| SignalStore | `withState`, `withComputed`, `withMethods`, `withProps`, `signalStoreFeature`, `patchState` with objects and updater functions, per state field |
 | sanitizers | context-specific (`DomSanitizer.sanitize(SecurityContext.X)`, DOMPurify for HTML, `encodeURIComponent` for URL contexts only (never HTML), numeric conversion, configured `trustedSanitizers`) |
 | `bypassSecurityTrust*` | **pass-through** with a `trust-bypass` step — never a sanitizer |
 
