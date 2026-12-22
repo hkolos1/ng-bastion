@@ -49,6 +49,19 @@ pnpm --filter @ngbastion/website dev        # local dev server
 
 Deploy (Firebase Hosting, manual): build, then `firebase deploy --only hosting` from this folder. `.firebaserc` is local and ignored; pass `--project` or run `firebase use --add` once.
 
+## Hero scene
+
+`src/app/home/bastion/scene.ts` describes the 3D bastion (geometry, camera, packet motion as a function of time)
+without DOM or WebGL. Two consumers draw the same picture from it:
+
+- `scripts/bastion-still.mjs` writes `public/brand/bastion-{dark,light}.svg`, the pre-rendered fallback;
+- `renderer.ts` draws it with plain WebGL 2 (no library). It is a separate chunk, requested when the browser is idle.
+
+The still stays without WebGL 2 or after a lost context; with reduced motion or data saver nothing is loaded until the
+visitor presses play. Rendering stops offscreen, in hidden tabs and when paused. The lighting formula exists twice, in
+`light()` and in the fragment shader: change both. The stage ratio is `ASPECT` in `scene.ts` and `.bastion-stage` in `styles.css`.
+The data-flow steps further down are ordinary HTML that CSS scroll-driven animations tilt in 3D.
+
 ## Browser analysis assets
 
 Only the browser bootstrap installs the global Angular WebMCP provider. Catalog lookup, the dedicated TypeScript worker and standalone report rendering load on demand. The TypeScript compiler accounts for most of the worker's 3.58 MB (about 1.00 MB gzip). Neither prerendering nor ordinary landing-page visits start a worker. On the local production build the main JavaScript entry grew from 104.70 kB to about 106.30 kB gzip with the integration enabled.
