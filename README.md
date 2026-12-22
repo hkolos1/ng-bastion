@@ -114,10 +114,20 @@ Open the HTML file directly in a browser to explore severity, confidence, source
 `@ngbastion/eslint-plugin` shows the same findings in the editor and in `eslint` runs (ESLint 9 or 10, flat config):
 
 ```js
-// eslint.config.js
+// eslint.config.mjs
+import tseslint from 'typescript-eslint';
 import ngbastion from '@ngbastion/eslint-plugin';
 
-export default [ngbastion.configs.recommended];
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: tseslint.parser,
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+  },
+  ngbastion.configs.recommended,
+];
 ```
 
 ESLint reports only the files it lints. Workflows, hosting configuration and other non-TypeScript files need the CLI. [Setup and limits](apps/website/content/docs/eslint.md)
