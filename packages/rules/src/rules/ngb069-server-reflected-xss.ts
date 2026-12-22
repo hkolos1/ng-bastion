@@ -5,7 +5,7 @@ import { responseCall } from '../shared/server.js';
 
 /** Escaping helpers commonly used before writing HTML (escape-html, he, lodash, validator, entities). */
 const ESCAPE = /^(escape(Html|HTML|Xml)?|encode(Html|HTML|XML)?|htmlEscape|sanitize(Html)?|purify|xss|filterXSS|encodeHTML)$/;
-const NON_HTML_TYPE = /json|javascript|text\/plain|text\/csv|octet-stream|image\/|application\/(?!xhtml)/i;
+const NON_HTML_TYPE = /json|javascript|text\/plain|text\/csv|text\/event-stream|octet-stream|image\/|application\/(?!xhtml)/i;
 
 /** Content type set on the response earlier in the same function or in the call chain. */
 function declaresNonHtml(ctx: AnalysisContext, call: ts.CallExpression): boolean {
@@ -32,7 +32,7 @@ function contentTypeCall(ctx: AnalysisContext, c: ts.CallExpression): boolean {
   if (!a) return false;
   if (name === 'type' || name === 'contentType') return NON_HTML_TYPE.test(ctx.symbols.constantString(a) ?? '') || /^(json|txt|text|csv|js)$/.test(ctx.symbols.constantString(a) ?? '');
   if ((name === 'setHeader' || name === 'set' || name === 'header') && b) return /^content-type$/i.test(ctx.symbols.constantString(a) ?? '') && NON_HTML_TYPE.test(ctx.symbols.constantString(b) ?? '');
-  if (name === 'writeHead') return c.arguments.some((x) => /content-type['"]?\s*:\s*['"][^'"]*(json|plain|javascript|csv)/i.test(x.getText()));
+  if (name === 'writeHead') return c.arguments.some((x) => /content-type['"]?\s*:\s*['"][^'"]*(json|plain|javascript|csv|event-stream)/i.test(x.getText()));
   return false;
 }
 

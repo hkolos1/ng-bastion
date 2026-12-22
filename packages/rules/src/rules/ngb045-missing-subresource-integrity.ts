@@ -49,6 +49,7 @@ export const ngb045 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const t = ctx.ts;
     const findings: RuleFinding[] = [];

@@ -22,14 +22,14 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · ⏸ deferred (need
 
 ## Rule and reporting milestones
 
-The registry contains NGB001–NGB100. The expansion audit records the rule batches and validation.
+The registry contains NGB001–NGB150. The expansion audit records the rule batches and validation.
 
 - [Rule expansion 51–100](security/RULE_EXPANSION_51_100.md)
+- [Rule expansion 101–150](security/RULE_EXPANSION_101_150.md)
 - [Reporting implementation and validation](REPORTING-RELEASE.md)
 
 ## Next candidates (post 0.1.0)
 
-- ESLint plugin and IDE integration reusing `@ngbastion/core`
 - More RxJS operators (`combineLatest`, `withLatestFrom`, `scan`) and NgRx selectors
 - Following `input()` bindings from parent templates
 - Guard credit for validation helpers via function summaries

@@ -72,4 +72,33 @@ export class C {
 }`,
     })).toEqual([]);
   });
+
+  it('false-positive regression: form-encoded request bodies are not URLs', async () => {
+    expect(await one('NGB017', `${NG}
+import { HttpParams } from '@angular/common/http';
+export class C {
+  private http = inject(HttpClient);
+  chained(password: string) { return this.http.post('/token', new HttpParams().set('grant_type', 'password').set('password', password)); }
+  object(password: string) { return this.http.post('/token', new HttpParams({ fromObject: { password } }).toString()); }
+  variable(password: string) { let body = new HttpParams(); body = body.set('password', password); return this.http.post('/token', body); }
+  dom(password: string) { const body = new URLSearchParams(); body.set('password', password); return fetch('/token', { method: 'POST', body }); }
+}`)).toEqual([]);
+  });
+
+  it('still reports builders that also reach, or may reach, a URL', async () => {
+    const res = await one('NGB017', `${NG}
+import { HttpParams } from '@angular/common/http';
+declare function send(p: unknown): void;
+export class C {
+  private http = inject(HttpClient);
+  both(password: string) { const p = new HttpParams().set('password', password); this.http.post('/a', p); return this.http.get('/b', { params: p }); }
+  options(password: string) { return this.http.post('/a', null, { params: new HttpParams().set('password', password) }); }
+  unknown(password: string) { const p = new URLSearchParams(); p.set('password', password); send(p); }
+  text(password: string) { const p = new URLSearchParams({ password }); return fetch('/x?' + p, { method: 'POST', body: p }); }
+  returned(password: string) { return new HttpParams().set('password', password); }
+  getBody(password: string) { return this.http.get('/a', new HttpParams().set('password', password) as never); }
+}`);
+    // Line 13 is reported twice: for the builder and for the URL it is concatenated into.
+    expect(res.map((f) => f.location.line).sort()).toEqual([10, 11, 12, 13, 13, 14, 15]);
+  });
 });

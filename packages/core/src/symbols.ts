@@ -50,7 +50,11 @@ export class Symbols implements SymbolResolver {
   }
 
   declarationOf(expression: ts.Expression): ts.Declaration | undefined {
-    const sym = this.symbolAt(skipOuter(expression));
+    const e = skipOuter(expression);
+    // `{ x }`: the name resolves to the property; the value is the variable `x`.
+    const sym = ts.isIdentifier(e) && e.parent && ts.isShorthandPropertyAssignment(e.parent) && e.parent.name === e
+      ? this.resolveAlias(this.checker.getShorthandAssignmentValueSymbol(e.parent))
+      : this.symbolAt(e);
     return sym?.valueDeclaration ?? sym?.declarations?.[0];
   }
 
@@ -60,6 +64,12 @@ export class Symbols implements SymbolResolver {
   }
 
   private moduleOf(decl: ts.Node): string {
+    // `declare module 'fs' { … }` (@types/node) names the module; its `global { … }` blocks do not.
+    for (let p: ts.Node | undefined = decl.parent; p; p = p.parent) {
+      if (!ts.isModuleDeclaration(p)) continue;
+      if (p.flags & ts.NodeFlags.GlobalAugmentation) break;
+      if (ts.isStringLiteral(p.name)) return p.name.text;
+    }
     const fileName = decl.getSourceFile().fileName;
     return packageOfFile(fileName) ?? fileName;
   }

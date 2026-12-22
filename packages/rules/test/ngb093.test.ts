@@ -43,4 +43,24 @@ jobs:
           uses: other/thing@main
 `)).toEqual([]);
   });
+
+  it('lowers actions owned by the repository owner, and only those', async () => {
+    const run = (repository: unknown) => findings('NGB093', {
+      'src/main.ts': 'export {};',
+      'package.json': JSON.stringify({ name: 'app', repository }),
+      '.github/workflows/w.yml': `on: push
+jobs:
+  a:
+    steps:
+      - uses: Acme/gh-actions/login@main
+      - uses: acme-evil/gh-actions/login@main
+`,
+    });
+    for (const repository of [{ type: 'git', url: 'git+https://github.com/acme/app.git' }, 'github:acme/app', 'acme/app', 'git@github.com:acme/app.git']) {
+      expect((await run(repository)).map((f) => [f.location.line, f.severity, f.confidence]), JSON.stringify(repository)).toEqual([[6, 'high', 'high'], [5, 'low', 'low']]);
+    }
+    for (const repository of ['https://gitlab.com/acme/app', 42, null, undefined]) {
+      expect((await run(repository)).map((f) => f.severity), String(repository)).toEqual(['high', 'high']);
+    }
+  });
 });
