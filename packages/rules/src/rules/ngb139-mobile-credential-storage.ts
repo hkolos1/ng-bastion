@@ -87,6 +87,7 @@ await secureStorage.set('refresh_token', session.refreshToken); // Keychain / Ke
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     for (const w of mobileWrites(ctx)) {

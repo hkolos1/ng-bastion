@@ -58,4 +58,13 @@ export const b = () => navigator.credentials.get({ password: true } as never);
 const vault = { credentials: { get: (o: unknown) => o } };
 vault.credentials.get({ publicKey: { challenge: 'static' } });`)).toEqual([]);
   });
+
+  it('false-positive regression: local key derivation with the prf extension and a constant challenge', async () => {
+    const code = (extensions: string) => `export async function unlock(salt: ArrayBuffer) {
+  const options: CredentialRequestOptions = { publicKey: { challenge: new Uint8Array(32), ${extensions} } };
+  return navigator.credentials.get(options);
+}`;
+    expect(await one('NGB119', code('extensions: { prf: { eval: { first: salt } } } as any'))).toEqual([]);
+    expect(await one('NGB119', code('extensions: { credProps: true } as any'))).toHaveLength(1);
+  });
 });

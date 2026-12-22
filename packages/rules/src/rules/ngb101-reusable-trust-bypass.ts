@@ -114,6 +114,7 @@ export class RichTextPipe implements PipeTransform {
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const t = ctx.ts;
     const byFunction = new Map<ts.SignatureDeclaration, { call: ts.CallExpression; type: string; param: string }[]>();

@@ -135,7 +135,8 @@ describe('ESLint plugin', () => {
 
       const { externalTemplates } = scans.mock.results[0]!.value as ReturnType<typeof scanProgram>;
       const expected = cli.flatMap((f) => {
-        const at = f.location.file.endsWith('.ts') ? [f.location] : externalTemplates!.get(f.location.file) ?? [];
+        // Only files that were linted: `tools/**/capacitor.config.ts` is outside the glob.
+        const at = /^src\/.*\.ts$/.test(f.location.file) ? [f.location] : externalTemplates!.get(f.location.file) ?? [];
         return at.map((l) => key(`@ngbastion/${f.ruleId.toLowerCase()}`, l.file, l.line, l.column));
       });
       expect(expected.length).toBeGreaterThan(5);

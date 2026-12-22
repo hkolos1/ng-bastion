@@ -125,6 +125,7 @@ export const ngb110 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const nonces: Nonce[] = [
       ...inIndexHtml(ctx),

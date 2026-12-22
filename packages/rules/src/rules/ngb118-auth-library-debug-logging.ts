@@ -42,6 +42,7 @@ export const ngb118 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     const report = (node: ts.Node, library: string, setting: string, what: string) => {

@@ -91,6 +91,7 @@ this.apollo.query({ query: ORDER, variables: { id } });`,
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     for (const s of sinks(ctx)) {

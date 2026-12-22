@@ -74,6 +74,7 @@ export const ngb148 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     for (const call of ctx.index.calls) {

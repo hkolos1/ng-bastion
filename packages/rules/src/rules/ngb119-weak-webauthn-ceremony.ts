@@ -78,6 +78,7 @@ await startAuthentication({ optionsJSON }); // the server verifies against the c
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     const report = (node: ts.Node, message: string, evidence: string[], severity: Severity = 'high', confidence: Confidence = 'high') =>
@@ -86,8 +87,9 @@ await startAuthentication({ optionsJSON }); // the server verifies against the c
     const checkOptions = (options: ts.ObjectLiteralExpression, api: string) => {
       const challenge = objectProp(ctx, options, 'challenge');
       if (!challenge) return;
+      // `prf` derives a local key; the assertion is not sent to a server as proof of authentication.
+      if (objectsOf(ctx, objectProp(ctx, options, 'extensions')).some((x) => objectProp(ctx, x, 'prf'))) return;
       if (clientRandom(ctx, challenge)) {
-        if (objectsOf(ctx, objectProp(ctx, options, 'extensions')).some((x) => objectProp(ctx, x, 'prf'))) return;
         report(challenge.parent, `${api} uses a challenge generated in the browser; the server cannot tell a fresh response from a replayed one. Use the challenge issued by the server.`, [`api: ${api}`, 'challenge generated in client code'], 'medium', 'medium');
       } else if (constantBytes(ctx, challenge)) {
         report(challenge.parent, `${api} uses a constant challenge; captured WebAuthn responses can be replayed. Use a random challenge issued by the server for each ceremony.`, [`api: ${api}`, 'challenge is a compile-time constant']);

@@ -98,6 +98,7 @@ window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })));`,
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const t = ctx.ts;
     const findings: RuleFinding[] = [];

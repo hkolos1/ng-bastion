@@ -156,6 +156,7 @@ export const ngb105 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     for (const call of ctx.index.calls) findings.push(...sweetAlert(ctx, call), ...bootstrapOverlay(ctx, call), ...otherCalls(ctx, call));

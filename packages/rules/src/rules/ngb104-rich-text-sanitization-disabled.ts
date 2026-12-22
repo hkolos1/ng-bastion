@@ -130,6 +130,7 @@ export const ngb104 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings = checkQuill(ctx);
     const seen = new Set<ts.Node>();

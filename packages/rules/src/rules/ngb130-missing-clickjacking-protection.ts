@@ -62,6 +62,7 @@ export const ngb130 = defineRule({
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const seen: { header: string; h: ObservedHeader }[] = [XFO, CSP, ...SECURITY_HEADERS].flatMap((header) => hostingHeaders(ctx, header).map((h) => ({ header, h })));
     for (const f of nginxFiles(ctx)) {

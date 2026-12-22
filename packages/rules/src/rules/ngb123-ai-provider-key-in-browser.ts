@@ -69,6 +69,7 @@ return this.http.post<Answer>('/api/assistant', { question });`,
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const t = ctx.ts;
     const findings: RuleFinding[] = [];
