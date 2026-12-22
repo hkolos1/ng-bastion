@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- INTENTIONALLY VULNERABLE Cordova configuration (NGB138, NGB140). -->
+<widget id="com.example.showcase" version="1.0.0" xmlns="http://www.w3.org/ns/widgets">
+  <name>Showcase</name>
+  <access origin="*" />
+  <allow-navigation href="*" />
+  <allow-intent href="https://*/*" />
+  <preference name="InspectableWebview" value="true" />
+</widget>
