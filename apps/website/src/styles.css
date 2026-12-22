@@ -325,9 +325,11 @@
   .section-head h2 { margin: 0; }
   .section-head p { margin: 0; }
 
-  .hero { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: 2fr 1fr; column-gap: clamp(3rem, 5vw, 5rem); row-gap: var(--space-6); padding-block: clamp(2rem, 4vw, 3.5rem) var(--space-7); }
-  .hero-copy { display: grid; gap: var(--space-5); align-content: end; }
+  .hero { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(3rem, 5vw, 5rem); row-gap: var(--space-6); padding-block: clamp(2rem, 4vw, 3.5rem) var(--space-7); }
+  .hero-copy { display: grid; gap: var(--space-5); align-content: start; }
   .hero ngb-bastion-scene { grid-area: 1 / 2 / span 2; align-self: center; margin-right: calc(-1 * clamp(0rem, (100vw - var(--shell)) / 2, 8rem)); }
+  /* The stage is empty above the tower; without this the scene sits lower than the text. */
+  .hero .bastion-stage { margin-top: -14%; }
   .hero-stats { align-self: start; }
   .hero h1 { margin: 0; font-size: var(--text-display); letter-spacing: var(--tracking-display); line-height: 1.12; font-weight: 600; max-width: none; }
   .hero .lead { margin: 0; max-width: 32rem; }
@@ -335,6 +337,7 @@
   @media (max-width: 1080px) {
     .hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--space-5); padding-top: var(--space-7); }
     .hero ngb-bastion-scene { grid-area: auto; margin-right: 0; }
+    .hero .bastion-stage { margin-top: 0; }
     .hero .lead { max-width: 34rem; }
   }
 

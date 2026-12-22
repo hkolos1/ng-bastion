@@ -23,6 +23,12 @@ describe('bastion scene', () => {
     for (const s of SOURCES) for (const v of project(s, camera(REST.yaw, REST.pitch))) expect(v > 0.05 && v < 0.95).toBe(true);
   });
 
+  it('is level at rest: left and right sources at one height, the front one centred', () => {
+    const [left, front, right] = SOURCES.map((s) => project(s, camera(REST.yaw, REST.pitch)));
+    expect(left![1]).toBeCloseTo(right![1], 6);
+    expect(front![0]).toBeCloseTo(0.5, 6);
+  });
+
   it('never marks a value as caught and checked, and glows only while one is pinned to the wall', () => {
     let caught = 0;
     for (let t = START; t < START + 30; t += 0.1) {

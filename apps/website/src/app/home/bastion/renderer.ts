@@ -167,7 +167,7 @@ export function createRenderer(canvas: HTMLCanvasElement): BastionRenderer | nul
       const ease = 1 - Math.exp(-dt * 4);
       eased.x += (pointer.x - eased.x) * ease;
       eased.y += (pointer.y - eased.y) * ease;
-      const cam = camera(REST.yaw + 0.1 * Math.sin(drift * 0.22) - eased.x * 0.13, REST.pitch + eased.y * 0.06);
+      const cam = camera(REST.yaw + 0.035 * Math.sin(drift * 0.22) - eased.x * 0.13, REST.pitch + eased.y * 0.06);
       const frame = frameAt(time);
 
       gl.clearColor(0, 0, 0, 0);

@@ -51,7 +51,7 @@ export const light = (n: V3): V3 => {
 const TARGET: V3 = [0, 0.2, 0.2];
 const DISTANCE = 6.4;
 const FOCAL = 4.72; // cot(fov / 2) on the vertical axis
-export const REST = { yaw: -0.14, pitch: 0.56 };
+export const REST = { yaw: 0, pitch: 0.56 };
 
 export interface Camera { eye: V3; matrix: number[] }
 /** Column-major view-projection matrix of a camera orbiting the bastion. */
