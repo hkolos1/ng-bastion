@@ -93,4 +93,14 @@ export class X {
   it('false-positive regression: String.replace is not location.replace', async () => {
     expect(await one('NGB011', `const s = location.hash.replace('#', '');`)).toEqual([]);
   });
+
+  it('false-positive regression: Router.url is always a path on this origin, but not a part of it', async () => {
+    const code = (value: string) => `import { Router } from '@angular/router';
+export class A { previous = ''; constructor(private router: Router) {} keep() { this.previous = this.router.url; } go() { window.location.href = ${value}; } }`;
+    for (const id of ['NGB011', 'NGB012']) {
+      expect(await one(id, code('this.router.url')), id).toEqual([]);
+      expect(await one(id, code("this.router.url.split('next=')[1]!")), id).toHaveLength(1);
+      expect(await one(id, code('this.router.url.slice(1)')), id).toHaveLength(1);
+    }
+  });
 });

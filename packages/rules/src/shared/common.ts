@@ -115,6 +115,15 @@ export function flowEvidence(flow: TaintFlow): string[] {
   ];
 }
 
+/**
+ * The value is `router.url` itself. Angular serializes it as one leading `/` plus encoded segments, so it stays on
+ * this origin. Decided on the expression: trace steps are for display and can omit a `.split()` or a second path.
+ */
+export function isOwnRoute(ctx: AnalysisContext, value: ts.Expression): boolean {
+  const e = strip(ctx, value);
+  return ctx.ts.isPropertyAccessExpression(e) && e.name.text === 'url' && is(ctx.symbols.typeOrigin(e.expression), '@angular/router', 'Router');
+}
+
 /** Standard source-to-sink reporting used by the taint-based rules. */
 export function reportSink(r: SinkReport): RuleFinding[] {
   const result: TaintResult = r.ctx.taint.trace(r.value, { context: r.context });

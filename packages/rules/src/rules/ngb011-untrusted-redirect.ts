@@ -1,6 +1,6 @@
 import type * as ts from 'typescript';
 import { defineRule, minConfidence, type AnalysisContext, type RuleFinding } from '@ngbastion/plugin-api';
-import { constantPrefix, flowEvidence, hasFixedOrigin, is, isGlobalCall, memberName, receiverOf, sinkStep, strip } from '../shared/common.js';
+import { constantPrefix, flowEvidence, isOwnRoute, hasFixedOrigin, is, isGlobalCall, memberName, receiverOf, sinkStep, strip } from '../shared/common.js';
 import { urlValidation } from '../shared/url-guards.js';
 
 export interface NavigationSink {
@@ -72,6 +72,7 @@ export const ngb011 = defineRule({
       ],
       falsePositives: [
         'Destinations already validated by a server-side allowlist before reaching the client.',
+        '`location.href = this.router.url` is not reported: Angular always serializes it as a path on the current origin. A copy kept in a property is still reported.',
         'Weak checks such as `url.includes("example.com")` on a string, `startsWith("https://example.com")` without a trailing slash, or patterns with unescaped dots lower the confidence but are still reported because they are bypassable (`https://evil.example/?example.com`, `https://example.com.evil.example`).',
       ],
       remediation:
@@ -91,7 +92,7 @@ if (target.origin === location.origin) {
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     for (const sink of navigationSinks(ctx)) {
-      if (pinnedDestination(constantPrefix(ctx, sink.value))) continue;
+      if (pinnedDestination(constantPrefix(ctx, sink.value)) || isOwnRoute(ctx, sink.value)) continue;
       const result = ctx.taint.trace(sink.value, { context: 'url' });
       const flow = result.flows[0];
       if (!flow) continue;

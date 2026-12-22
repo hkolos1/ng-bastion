@@ -939,7 +939,7 @@ Possible false positives:
 
 Possible false positives:
 
-- Actions owned by your own organization are reported; pin them or accept the risk with an exception.
+- Actions owned by the owner named in the `repository` field of the workspace package.json are reported with low severity and low confidence (hidden by default). Without that field your own actions look like third-party ones.
 
 ### NGB094 — Untrusted expression in a workflow script
 
@@ -1005,5 +1005,502 @@ Possible false positives:
 Possible false positives:
 
 - Maps built from a backend response you control are reported (medium confidence); validate the URLs against an origin allowlist before installing the map.
+
+### NGB101 — Reusable trust-bypass pipe or helper
+
+- Component and directive methods (`safe(html) { return this.sanitizer.bypass…(html); }`) are left to NGB001 / NGB002.
+- The quality of a sanitizer or check is not assessed; any function applied to the value counts.
+- Whether templates pass untrusted values to the pipe is not determined; template uses are listed as evidence.
+
+Possible false positives:
+
+- Pipes that are only ever applied to constant, build-time markup (icons, bundled documentation). Prefer a constant map inside the pipe, or document an exception.
+
+### NGB102 — Weakened DOMPurify configuration
+
+- Restrictions added in hooks (`addHook("uponSanitizeElement", …)`, for example an iframe host allowlist) are not evaluated.
+- Callback forms of `ADD_TAGS` / `ADD_ATTR` are reported only when they always return `true`; `CUSTOM_ELEMENT_HANDLING` is not evaluated.
+- Options built at runtime are not evaluated.
+
+Possible false positives:
+
+- An allowed `iframe` whose `src` is restricted to trusted hosts by a hook is reported (medium); document an exception that names the hook.
+
+### NGB103 — Markdown rendered as trusted raw HTML
+
+- Rendered HTML passed through RxJS operators, callbacks or trust-bypass pipes is not followed; NGB101 reports such pipes.
+- unified / remark / rehype pipelines are not modeled. ngx-markdown global settings and `[disableSanitizer]` are reported by NGB051.
+
+Possible false positives:
+
+- Markdown that only your team writes (bundled documentation, release notes served from your repository) is not attacker-controlled; document an exception.
+- Renderers hardened by a custom plugin or extension that escapes HTML are still reported.
+
+### NGB104 — Rich-text editor sanitization disabled
+
+- Options assigned after creation or loaded from JSON are not seen.
+- A CKEditor `disallow` list is accepted without checking that it covers scripts and event handlers.
+- HTML that is sanitized on the server before it is stored is not visible.
+
+Possible false positives:
+
+- Content that the backend sanitizes on write is safe at rest; keep client-side sanitization anyway or document an exception.
+
+### NGB105 — Untrusted HTML in UI components
+
+- Wrapper components (`<swal [html]>`), data attributes (`data-bs-title`) and defaults set globally are not analyzed.
+- Highcharts `useHTML` content is filtered by Highcharts 9+ and is not reported; older versions are not distinguished.
+
+Possible false positives:
+
+- HTTP responses from your own backend that never contain user-entered text are reported with medium confidence.
+
+### NGB106 — Untrusted HTML in jQuery or D3
+
+- Data bound with D3 `.data(rows)` and read in the callback parameter is not traced.
+- `.attr("onclick", …)`, `.attr("href", …)` and `.load(url)` are not covered.
+- jQuery objects held in untyped fields that are assigned later are not recognized.
+
+Possible false positives:
+
+- Validation in a project function whose name does not contain `escape` / `sanitize` is not recognized; list it in `trustedSanitizers`.
+
+### NGB107 — Untrusted HTML in map popups
+
+- GeoJSON feature properties (`onEachFeature: (f, layer) => …`) loaded by the map library are not modeled as a source.
+- Popups kept in untyped fields that are assigned later are not recognized.
+
+Possible false positives:
+
+- Numeric or enumerated fields of an HTTP response are reported like any other response data (medium confidence).
+
+### NGB108 — Grid cell renderer returns unescaped HTML
+
+- Whether the column contains user-entered text is not known; the finding describes the missing escaping.
+- Renderers registered by name, and column definitions in files that do not import the grid library, are not analyzed.
+- Functions applied to the value are assumed to escape it.
+
+Possible false positives:
+
+- Untyped columns that only hold numbers or server-generated codes. Type the row data (`ICellRendererParams<Row>`) or return a DOM element.
+
+### NGB109 — Untrusted document in a same-origin Blob URL
+
+- Blobs received as such (`responseType: "blob"`) carry a server-defined type that is not visible in code.
+- An object URL that is returned or stored and used elsewhere is reported with lower confidence.
+
+Possible false positives:
+
+- HTML reports rendered completely by your own server from escaped data are reported with medium confidence.
+
+### NGB110 — Static CSP nonce
+
+- A nonce generated once at startup or cached by a CDN is static as well but is not detected.
+- nginx / Apache configuration files are not analyzed.
+
+Possible false positives:
+
+- A literal that the server replaces on every response although it does not look like a placeholder. Name it `__CSP_NONCE__` to make the intent clear.
+
+### NGB111 — Route guard that always allows navigation
+
+- Guards that return `true` after side effects (dispatching an action, preloading data, navigating elsewhere) are treated as intentional and not reported.
+- Values that are constant only through a variable or an environment flag (`return environment.skipAuth`) are not evaluated.
+- `map(() => true)` inside an RxJS pipe is not reported: it is the usual way to wait for data before activating a route.
+
+Possible false positives:
+
+- Placeholder guards for routes that are public on purpose; remove the guard instead of keeping one that says otherwise.
+
+### NGB112 — Auth library persists tokens in localStorage
+
+- Libraries that use persistent storage by default without configuration (Firebase Authentication, AWS Amplify, Supabase) are not reported.
+- Custom storage classes that wrap `localStorage` are not followed; their direct writes are covered by NGB014 when the names are recognizable.
+- Configuration loaded at runtime is not visible.
+
+Possible false positives:
+
+- Applications that accept the risk for cross-tab sign-in with short-lived, sender-constrained tokens; document an exception.
+
+### NGB113 — Auth library attaches tokens to any origin
+
+- Prefixes without a trailing slash (`https://api.example.com` in `allowedUrls`) also match `https://api.example.com.attacker.test`; they are not reported because the library documentation recommends that form.
+- Allowlists built at runtime are not visible.
+
+Possible false positives:
+
+- Applications that provably call a single backend; an explicit allowlist documents that and protects later additions.
+
+### NGB114 — Password grant used from the browser
+
+- A grant type that comes from configuration or a function parameter is not evaluated.
+- Proprietary login endpoints that accept a user name and password without OAuth are not reported.
+
+Possible false positives:
+
+- A first-party API that reuses the OAuth parameter names for its own login endpoint is reported; the password then never belongs to another party, but the migration advice still applies.
+
+### NGB115 — OAuth client secret used in browser code
+
+- Secrets sent in an HTTP Basic `Authorization` header or under another parameter name are not recognized.
+- A `client_secret` without a `grant_type` next to it is ignored: administration screens that register OAuth clients send that field legitimately.
+
+Possible false positives:
+
+- Some providers issue "secrets" for single-page or desktop clients and document them as non-confidential; record that in an exception.
+
+### NGB116 — Sensitive store state persisted in the browser
+
+- Hand-written meta-reducers and effects are covered by NGB014 / NGB015 at the storage call, not here.
+- Slices with custom `serialize` / `replacer` functions are skipped because the written fields are unknown.
+- Other persistence libraries (`withStorageSync` of the NgRx toolkit, Akita, Elf) are not modeled.
+
+Possible false positives:
+
+- Slices whose `token` is not a credential (pagination, design tokens) when the name does not say so.
+
+### NGB117 — State devtools enabled in production
+
+- Any value other than the literal `false` for `logOnly` / `disabled` is accepted without evaluation.
+- `logOnly` still exposes the state to the extension; it is accepted because it is the documented NgRx setup.
+- Devtools of other state libraries are not checked.
+
+Possible false positives:
+
+- Devtools stored in a variable that is only used in a development branch elsewhere, or files swapped by a custom builder, are reported.
+
+### NGB118 — Auth library logs tokens or personal data
+
+- oidc-client-ts `Log.setLevel(Log.DEBUG)` is not reported: the library does not log token values.
+- Angular router tracing (`enableTracing`, `withDebugTracing()`) is not reported: Angular removes it from production builds.
+- Whether log output is forwarded to a monitoring service is not visible.
+
+Possible false positives:
+
+- A custom logger registered with the library may already drop or mask these messages.
+
+### NGB119 — WebAuthn ceremony without a server-verified challenge
+
+- `userVerification: 'discouraged'` and `requireUserVerification: false` are not reported: they are correct when WebAuthn is a second factor, and the code does not show which case applies.
+- Whether the server deletes a challenge after use and limits its lifetime is not checked.
+- Server libraries other than SimpleWebAuthn are not modeled.
+
+Possible false positives:
+
+- Local-only use of WebAuthn, such as unlocking data on the device without a server, may generate its own challenge. Ceremonies that use the `prf` extension are not reported for that reason.
+
+### NGB120 — Session replay or telemetry without masking
+
+- SDKs configured in a vendor dashboard (Hotjar, Microsoft Clarity, FullStory) and SDKs that record without masking by default are not assessed.
+- Sentry 11 `dataCollection` settings are not evaluated.
+- Per-element masking attributes and custom masking functions are only considered when a selector-based Sentry `mask` list or a PostHog `maskInputFn` is configured next to the setting.
+
+Possible false positives:
+
+- Public, content-only sites without forms or personal data can record unmasked text without exposing anything.
+
+### NGB121 — Permissive Firebase security rules
+
+- Rules managed only in the Firebase console are not visible.
+- Conditions that are always true in a less obvious way (`request.auth != null || true`, checks on client-supplied fields) are not evaluated, and overlapping `match` blocks are judged one by one.
+- Realtime Database rules inside `$variable` paths are reported at the path that declares them; inherited access of children is not repeated.
+
+Possible false positives:
+
+- Rules files used only with the Firebase emulator. Keep them under an excluded test folder or document an exception.
+- Collections named like personal data that are public on purpose, such as public author profiles.
+
+### NGB122 — Admin credentials in browser code
+
+- Service-account JSON files copied into `assets` or `public` are covered by NGB018 only through their private key.
+- Admin SDKs of other providers and re-exports from a workspace library outside the scanned project are not recognized.
+
+Possible false positives:
+
+- A server-only service that no server entry point in the scanned project imports yet is reported with medium confidence.
+
+### NGB123 — AI provider key exposed in the browser
+
+- Keys attached by an HTTP interceptor and options objects built at runtime are not followed.
+- Other providers, and other SDKs that accept a key in the browser without an opt-in, are not recognized.
+
+Possible false positives:
+
+- A custom `baseURL` that points to your own proxy together with a real-looking key value is reported with medium confidence.
+- Internal tools whose users are all allowed to know the key.
+
+### NGB124 — GraphQL document built from untrusted input
+
+- Documents assembled by custom query builders or in other packages are followed only as far as the data-flow engine models them.
+- Values from HTTP responses or browser storage are not treated as untrusted here.
+
+Possible false positives:
+
+- Servers that accept only persisted (allowlisted) documents reject an injected query.
+- Validation in a separate function that returns a boolean is recognized only as a condition around the call.
+
+### NGB125 — Catastrophic regular expression on untrusted input
+
+- Polynomial backtracking (`\s+$`, `(.*),(.*),(.*)`) is not reported.
+- Patterns with lookarounds, backreferences or the `v` flag, and ambiguity that needs a repeated text of several characters (`(ab|abab)+$`), are not analyzed.
+- `Validators.pattern()` and the HTML `pattern` attribute are not checked; they run on text typed by the user.
+
+Possible false positives:
+
+- A length check before the match helps only when it allows fewer than about 25 characters; such checks are not evaluated.
+
+### NGB126 — Angular SSR host allowlist disabled
+
+- Environment variables set by the hosting platform or in CI are not visible.
+- Angular versions whose SSR engine has no host allowlist are not reported; update them to a supported version.
+- The development server option of the same name is covered by NGB096.
+
+Possible false positives:
+
+- A load balancer or reverse proxy that validates `Host` and `X-Forwarded-Host` before the request reaches Node.js. Document an exception that names it.
+
+### NGB127 — Registry credential committed in package manager config
+
+- Only the current files are read, not the Git history: a token removed in a later commit is still exposed and must be revoked.
+- User-level configuration (`~/.npmrc`), inline client certificates and configuration of other package managers are not checked.
+- `.gitignore` glob patterns are not evaluated.
+
+Possible false positives:
+
+- Credentials of a local test registry (for example Verdaccio) that grant no access to anything else.
+
+### NGB128 — Secret in Docker build arguments or environment
+
+- Compose files, other CI systems, and secrets written to a layer by `RUN` or `COPY` (for example a copied `.npmrc`) are not analyzed.
+- Variables with neutral names are found only when the value has a known credential format.
+
+Possible false positives:
+
+- Build arguments with a secret-like name that hold public values, such as a design-token version.
+- Default passwords in images used only for local development.
+
+### NGB129 — nginx alias path traversal
+
+- Regular expression locations with an unsafe capture (`location ~ ^/files(.*) { alias /srv/files/$1; }`) are not analyzed.
+- Included files are read on their own; locations created by templating tools are visible only if the file is valid nginx syntax.
+
+Possible false positives:
+
+- A directory whose parent contains only public files; the configuration still breaks as soon as something else is stored there.
+
+### NGB130 — Missing clickjacking protection
+
+- Headers set by a CDN, load balancer or hosting console are not visible.
+- The rule checks the project as a whole, not each route: protection on one path only counts as protection.
+- Other hosting formats (`netlify.toml`, Apache, Caddy) are not read.
+
+Possible false positives:
+
+- Apps that are meant to be embedded anywhere, such as widgets or public documentation without user sessions.
+- Headers added by infrastructure outside the repository.
+
+### NGB131 — Electron renderer isolation weakened
+
+- Files outside the Angular program are analyzed one by one: options imported from another such file, and subclasses calling `super({ webPreferences })`, are not resolved.
+- Compiled or generated folders (`dist`, `build`, `out`, `release`, `www`) are skipped.
+- Defaults of old Electron versions (context isolation off before 12, sandbox off before 20) are not reported; only explicit settings are.
+- Options set only in development branches (`if (isDev)`, `!app.isPackaged`) and computed values are not reported.
+- `nodeIntegrationInWorker` and `nodeIntegrationInSubFrames` are not evaluated.
+
+Possible false positives:
+
+- A window that only ever shows bundled local content without user data is harder to attack; the setting still removes the second line of defence.
+- `sandbox: false` may be needed for a preload script that uses Node modules.
+
+### NGB132 — Electron web security disabled
+
+- Files outside the Angular program are analyzed one by one; options imported from another such file are not resolved.
+- Computed values (`webSecurity: !isDev`) and development-only branches are not reported.
+- CORS headers rewritten through `session.webRequest.onHeadersReceived` are not detected.
+
+Possible false positives:
+
+- A window that shows only bundled content and performs no network requests gains little from the setting, but also does not need it.
+
+### NGB133 — Untrusted URL opened with Electron shell.openExternal
+
+- In files outside the Angular program, values are followed only within the same file.
+- Checks in a `switch` statement or inside a project validator are not evaluated; a project validator lowers the confidence to low.
+- URLs whose origin cannot be determined are not reported.
+- HTTP URLs that pass the scheme check may still lead to phishing pages.
+
+Possible false positives:
+
+- A window that only shows bundled content without user-supplied links cannot easily be made to send a hostile URL; a scheme check is still one line.
+
+### NGB134 — Generic Electron IPC exposed to the page
+
+- Any condition around the call counts as channel validation; its correctness is not checked.
+- Library helpers that expose generic IPC (for example ready-made preload packages) are not recognized.
+- Handing the raw IPC event to page callbacks, and assignments to `window` with context isolation turned off, are not reported (see NGB131 for the latter).
+- In files outside the Angular program, an API object imported from another file is not resolved.
+
+Possible false positives:
+
+- Electron 29 and later deliver an empty object when `ipcRenderer` itself is passed over the bridge; the code is then broken rather than exploitable.
+- A channel checked by a project function before the call is reported with low confidence.
+
+### NGB135 — Electron permission handler grants everything
+
+- A missing handler is not reported, although Electron then approves permission requests as well.
+- Any condition around the grant counts as a decision; its quality is not checked.
+- Handlers imported into a file outside the Angular program are not resolved.
+
+Possible false positives:
+
+- An app that shows only its own bundled content and needs all requested permissions; an explicit list documents that.
+
+### NGB136 — Electron certificate validation bypassed
+
+- Any condition around the call counts as validation; its correctness is not checked.
+- Switches passed on the command line or in packaging scripts are not read.
+- Handlers imported into a file outside the Angular program are not resolved.
+
+Possible false positives:
+
+- An internal test tool that is never distributed; keep the bypass behind `!app.isPackaged`, which the rule recognizes.
+
+### NGB137 — Mobile app allows cleartext or mixed content
+
+- Settings inside a condition (`...(process.env.LIVE_RELOAD && { server })`, `if`, `switch`) are treated as development-only and not reported.
+- Values built from environment variables are unknown and not reported.
+- Android network security configuration files and iOS App Transport Security (`Info.plist`) are not read.
+- Generated copies under `android/` and `ios/` are skipped.
+
+Possible false positives:
+
+- An app that must reach a device on the local network over HTTP; limit cleartext to that host with an Android network security configuration.
+
+### NGB138 — Mobile web view allows navigation to any site
+
+- Capacitor entries inside a condition or built at runtime are not reported.
+- Multi-part public suffixes such as `*.co.uk` are not recognized as too broad.
+- Generated copies under `platforms/`, `android/` and `ios/` are skipped.
+- Whether a Content-Security-Policy narrows network access is not considered.
+
+Possible false positives:
+
+- `<access origin="*">` was part of older Cordova templates and is acceptable when a strict Content-Security-Policy limits requests.
+
+### NGB139 — Credentials in unencrypted mobile storage
+
+- Credentials under neutral names with untyped values are not detected.
+- Project wrappers are reported where they call the plugin, and only when a sensitive name is visible there.
+- SQLite plugins, the file system plugin and lazily imported plugins without installed types are not modeled.
+
+Possible false positives:
+
+- Values encrypted by the app under a name that does not say so.
+- Short-lived tokens may be an accepted trade-off; document it with an exception.
+
+### NGB140 — Web view debugging enabled in release builds
+
+- Settings inside a condition or computed from the environment are treated as development-only.
+- Native code calling `WebView.setWebContentsDebuggingEnabled(true)` or `isInspectable = true` is not read.
+- Whether a CI step changes the file before the release build is unknown.
+
+Possible false positives:
+
+- A configuration used only for internal test builds; keep it in a separate, conditional configuration.
+
+### NGB141 — XML external entity expansion enabled
+
+- Options built at runtime or spread from another object are not evaluated.
+- Other native bindings (`libxml2-wasm`, `libxslt`, `node-libxml`) and SAX handlers that resolve entities themselves are not analyzed.
+
+Possible false positives:
+
+- Trusted documents, such as files shipped with the server, that need entity substitution are reported with medium severity when their origin cannot be resolved.
+
+### NGB142 — Unsafe deserialization
+
+- The js-yaml version is read from the `package.json` of the project or workspace root; aliased or transitive versions are not resolved.
+- Class-instantiating formats (`php-serialize` with a scope, custom revivers) and `v8.deserialize()` are not analyzed.
+
+Possible false positives:
+
+- Data that this server serialized and signed itself is reported with medium severity when the origin cannot be traced; a verified signature is not recognized.
+
+### NGB143 — Archive extraction path traversal
+
+- Symbolic links inside archives and decompression bombs are not analyzed.
+- Paths passed through project functions are assumed to be checked there.
+- `yauzl` validates names by default and is not reported; reading raw names with `decodeStrings: false` is not detected. Known vulnerable versions of extraction packages are a dependency-audit topic.
+
+Possible false positives:
+
+- Archives that the server built itself are reported too; add the check or document an exception.
+
+### NGB144 — Unsafe file upload handling
+
+- Files written by the handler itself (`fs.writeFile(req.file.originalname, …)`, `req.files.x.mv()`), `busboy` and `formidable` are not analyzed.
+- Whether the upload folder is publicly served is not determined.
+
+Possible false positives:
+
+- A reverse proxy or API gateway may already limit the request size; the finding still points at a server that relies on it.
+- Extensions validated later in the route handler, before the file is used, are not linked.
+
+### NGB145 — JWT lifetime not enforced
+
+- Payloads and options that are not visible as object literals, or that contain a spread, are not judged.
+- Very long lifetimes (`expiresIn: "10y"`) are not reported. NestJS `JwtService.sign()` takes its lifetime from the module configuration and is not checked.
+
+Possible false positives:
+
+- Logout and token-rotation endpoints sometimes accept an expired token on purpose to identify the session to revoke; document an exception there.
+- Tokens stored and revoked on the server (API keys in JWT form) may intentionally have no expiry.
+
+### NGB146 — Mass assignment from the request body
+
+- `Object.assign(entity, req.body)` followed by `entity.save()`, NestJS `@Body()` parameters, query builders and raw collections are not analyzed.
+- The schema is not inspected, so the finding does not name the sensitive field.
+
+Possible false positives:
+
+- Models without any protected field, and routes where a middleware replaces `req.body` with a stripped, validated object (for example `celebrate` with `stripUnknown`), are reported.
+
+### NGB147 — Static file server exposes project files
+
+- Folders from configuration or environment variables are not evaluated.
+- The location of the compiled file is not known: `__dirname` refers to the source layout, after bundling it is the output folder.
+- Named folders with sensitive content (`express.static("config")`) are not recognized.
+
+Possible false positives:
+
+- A small server file placed inside the folder it is meant to publish (for example a `public/` folder) is reported.
+
+### NGB148 — Security headers explicitly disabled
+
+- Servers that never use helmet are not reported; a missing header is not visible in code.
+- Headers added by a reverse proxy, CDN or ingress are not visible.
+
+Possible false positives:
+
+- The header is set by a reverse proxy in front of the server (common for HSTS). Disable the rule for that call and note where the header is configured.
+
+### NGB149 — GraphQL server protections disabled
+
+- Defaults are not reported: GraphQL Yoga serves GraphiQL and Apollo Server 3 leaves `csrfPrevention` off unless configured.
+- Query depth, complexity and batching limits are not analyzed; asynchronous module configuration (`forRootAsync`) is not evaluated.
+
+Possible false positives:
+
+- Public APIs publish their schema on purpose.
+- `csrfPrevention: false` is harmless for APIs that never authenticate with cookies or HTTP Basic.
+
+### NGB150 — Untrusted reverse-proxy target
+
+- Targets changed in `pathRewrite` or in `proxyReq` event handlers are not analyzed.
+- `reply.from()` (`@fastify/reply-from`) and hand-written proxies are covered only by the HTTP client rule NGB076 where applicable.
+
+Possible false positives:
+
+- Values validated by a project function are reported with low confidence.
 
 _Generated from rule metadata in `packages/rules` by `scripts/generate-limitations.mjs`._

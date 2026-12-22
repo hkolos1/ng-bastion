@@ -1,6 +1,6 @@
 import type * as ts from 'typescript';
 import { defineRule, type AnalysisContext, type RuleFinding } from '@ngbastion/plugin-api';
-import { constantPrefix, flowEvidence, memberName, methodCall, receiverOf, sinkStep, strip } from '../shared/common.js';
+import { constantPrefix, flowEvidence, isOwnRoute, memberName, methodCall, receiverOf, sinkStep, strip } from '../shared/common.js';
 import { urlValidation } from '../shared/url-guards.js';
 import { navigationSinks, type NavigationSink } from './ngb011-untrusted-redirect.js';
 
@@ -72,6 +72,7 @@ export const ngb012 = defineRule({
       ],
       falsePositives: [
         'Constant `javascript:void(0)` links are not reported; only dynamic values or dynamic `javascript:` construction are.',
+        '`location.href = this.router.url` is not reported: Angular always serializes it as a path on the current origin. A copy kept in a property is still reported.',
       ],
       remediation:
         'Parse the URL with `new URL(value, location.origin)` and allow only `https:` (and `http:` if required) before assigning it, or use Angular template bindings which sanitize unsafe URLs.',
@@ -98,7 +99,7 @@ if (next.protocol === 'https:') this.link.nativeElement.href = next.href;`,
         });
         continue;
       }
-      if (prefix) continue; // a constant prefix fixes the scheme
+      if (prefix || isOwnRoute(ctx, sink.value)) continue; // a constant prefix fixes the scheme
       const result = ctx.taint.trace(sink.value, { context: 'url' });
       const flow = result.flows[0];
       if (!flow) continue;
