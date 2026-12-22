@@ -36,4 +36,4 @@ If tools are missing, check the agent's experimental WebMCP support and reload t
 
 The browser integration test discovers and invokes all six tools in Chrome using Playwright and the experimental `--enable-features=WebMCP` flag. It also exercises the playground and downloads a report with the browser API unavailable. From the repository root, run `pnpm build`, then `node tests/browser/playground.mjs` with Google Chrome installed. The test uses a local static server and requires no agent account.
 
-To check an agent manually, open the site, ask it to call `ngbastion_get_rules` with a limit of one, and check that the response includes NGB001 and a total of 100. Ask it to analyze the TypeScript example above and pass the returned analysis ID to `ngbastion_generate_report` in the same tab.
+To check an agent manually, open the site, ask it to call `ngbastion_get_rules` with a limit of one, and check that the response includes NGB001 and a total of 150. Ask it to analyze the TypeScript example above and pass the returned analysis ID to `ngbastion_generate_report` in the same tab.

@@ -23,6 +23,7 @@ export const ngb003 = defineRule({
         'Template `[innerHTML]` bindings are intentionally NOT reported: Angular sanitizes them',
       ],
       limitations: [
+        'Only membership in a constant allowlist counts as validation; host, scheme or pattern checks do not make markup safe.',
         'An untyped receiver is only treated as an element when it is `….nativeElement`; other `any`-typed objects are skipped.',
         'jQuery/third-party DOM helpers (`$(el).html(v)`) are not modeled.',
       ],

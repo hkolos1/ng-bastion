@@ -18,6 +18,8 @@ import { loadConfig, resolveConfig, PRESETS } from '@ngbastion/config';
 import { ENGINE_VERSION, scan } from '@ngbastion/core';
 import { loadReportAssets } from 'ngbastion';
 import { builtinRules } from '@ngbastion/rules';
+import { ASPECT } from '../src/app/home/bastion/scene.ts';
+import { labelPositions, renderStill } from './bastion-still.mjs';
 
 export const SITE = 'https://ngbastion.web.app';
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -314,7 +316,7 @@ const LANG = {
   yaml: ['yaml', 'YAML'], yml: ['yaml', 'YAML'], css: ['css', 'CSS'], groovy: ['groovy', 'Groovy'],
   text: [null, 'Text'], txt: [null, 'Text'], '': [null, 'Text'],
 };
-const THEMES = { dark: 'material-theme-palenight', light: 'material-theme-lighter' };
+const THEMES = { dark: 'material-theme-palenight', light: 'github-light-default' };
 const highlighter = await createHighlighter({
   themes: Object.values(THEMES),
   langs: [...new Set(Object.values(LANG).map(([g]) => g).filter(Boolean))],
@@ -411,7 +413,7 @@ function render(slug, text, file) {
 /** Sidebar: same structure as the previous documentation site. */
 const nav = [
   { label: 'Getting started', items: ['docs', 'docs/getting-started/installation', 'docs/getting-started/first-scan', 'docs/getting-started/reading-findings', 'docs/getting-started/compatibility'] },
-  { label: 'Reference', items: ['docs/cli-reference', 'docs/configuration', 'docs/security-engine', 'docs/reports', 'docs/webmcp', 'docs/baselines', 'docs/git-comparison', 'docs/plugin-api', 'docs/ci-cd', 'docs/limitations'] },
+  { label: 'Reference', items: ['docs/cli-reference', 'docs/configuration', 'docs/eslint', 'docs/security-engine', 'docs/reports', 'docs/webmcp', 'docs/baselines', 'docs/git-comparison', 'docs/plugin-api', 'docs/ci-cd', 'docs/limitations'] },
   { label: 'Security rules', items: ['rules', ...builtinRules.map((r) => `rules/${r.meta.id.toLowerCase()}`)] },
   { label: 'Project', items: ['docs/contributing', 'docs/security-policy', 'changelog', 'playground'] },
 ];
@@ -535,6 +537,8 @@ cpSync(path.join(repo, 'docs/reporting/showcase-overview.png'), path.join(site, 
 cpSync(path.join(repo, 'packages/cli/schema'), path.join(site, 'public/schemas'), { recursive: true });
 cpSync(brand, path.join(site, 'public/brand'), { recursive: true });
 cpSync(path.join(brand, 'favicon.svg'), path.join(site, 'public/favicon.svg'));
+for (const theme of ['dark', 'light']) writeFileSync(path.join(site, `public/brand/bastion-${theme}.svg`), renderStill(theme));
+writeFileSync(path.join(generated, 'bastion.json'), JSON.stringify({ aspect: ASPECT, labels: labelPositions() }));
 const today = new Date().toISOString().slice(0, 10);
 writeFileSync(path.join(site, 'public/sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

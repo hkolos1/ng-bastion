@@ -42,6 +42,11 @@ import { rules as batchB } from './rules/batch-b.js';
 import { rules as batchC } from './rules/batch-c.js';
 import { rules as batchD } from './rules/batch-d.js';
 import { rules as batchE } from './rules/batch-e.js';
+import { rules as batchF } from './rules/batch-f.js';
+import { rules as batchG } from './rules/batch-g.js';
+import { rules as batchH } from './rules/batch-h.js';
+import { rules as batchI } from './rules/batch-i.js';
+import { rules as batchJ } from './rules/batch-j.js';
 
 /** All built-in rules, ordered by ID. */
 export const builtinRules: SecurityRule[] = [
@@ -50,6 +55,7 @@ export const builtinRules: SecurityRule[] = [
   ngb031, ngb032, ngb033, ngb034, ngb035, ngb036, ngb037, ngb038, ngb039, ngb040,
   ngb041, ngb042, ngb043, ngb044, ngb045, ngb046, ngb047, ngb048, ngb049, ngb050,
   ...batchA, ...batchB, ...batchC, ...batchD, ...batchE,
+  ...batchF, ...batchG, ...batchH, ...batchI, ...batchJ,
 ];
 
 export { classifyName, looksLikePan, words } from './shared/sensitivity.js';

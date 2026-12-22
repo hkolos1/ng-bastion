@@ -1,6 +1,6 @@
 import path from 'node:path';
 import ts from 'typescript';
-import { listFiles, type ProjectTarget, type WorkspaceDiagnostic } from './workspace.js';
+import { listFiles, type ProjectTarget, type Workspace, type WorkspaceDiagnostic } from './workspace.js';
 
 export const DEFAULT_COMPILER_OPTIONS: ts.CompilerOptions = {
   target: ts.ScriptTarget.ES2022,
@@ -62,6 +62,16 @@ export function createProjectProgram(target: ProjectTarget, diagnostics: Workspa
   const { fileNames, options } = resolveProjectFiles(target, diagnostics);
   const finalOptions = { ...options, ...FORCED };
   return ts.createProgram({ rootNames: fileNames, options: finalOptions, host: ts.createCompilerHost(finalOptions, true) });
+}
+
+/** The workspace project an existing program belongs to: same tsconfig, else the deepest project root above it. */
+export function targetOfProgram(program: ts.Program, workspace: Workspace): ProjectTarget {
+  const { configFilePath } = program.getCompilerOptions();
+  const config = typeof configFilePath === 'string' ? path.resolve(configFilePath) : undefined;
+  const anchor = config ?? path.resolve(program.getRootFileNames()[0] ?? workspace.root);
+  return workspace.projects.find((p) => p.tsconfig === config && config)
+    ?? workspace.projects.filter((p) => anchor.startsWith(p.root + path.sep)).sort((a, b) => b.root.length - a.root.length)[0]
+    ?? { name: path.basename(workspace.root), root: workspace.root, sourceRoot: workspace.root, kind: 'directory' };
 }
 
 /**

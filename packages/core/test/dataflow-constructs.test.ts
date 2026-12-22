@@ -86,6 +86,44 @@ export function f(r: Renderer) { sink(r.render()); }`,
   });
 });
 
+describe('file system reads', () => {
+  const run = (imports: string, body: string) => traceSink({ 'a.ts': `${SINK}${imports}\nexport async function go() { const key = location.hash; ${body} }` });
+
+  it.each([
+    ["import * as fs from 'node:fs';", "sink(fs.readFileSync('./data/' + key + '.yml', 'utf8'));"],
+    ["import fs from 'fs';", 'sink(fs.createReadStream(key));'],
+    ["import fs from 'fs';", 'sink(fs.readFileSync(key).toString().trim());'],
+    ["import fs from 'fs';", 'sink(await fs.promises.readFile(key));'],
+    ["import { promises as fsp } from 'fs';", 'sink(await fsp.stat(key));'],
+    ["import { readFile as slurp } from 'node:fs/promises';", 'sink(await slurp(key));'],
+    ["import { readFile } from 'fs/promises';", 'readFile(key).then((content) => sink(content));'],
+    ["import { existsSync, readdirSync } from 'fs';", 'sink(readdirSync(key).join());'],
+    ["import { open } from 'fs/promises';", 'const handle = await open(key); sink(await handle.readFile());'],
+    ["const fs = require('fs');", 'sink(fs.readFileSync(key));'],
+    ["import * as fs from 'fs';", "sink(JSON.parse(fs.readFileSync(key, 'utf8')).name);"],
+  ])('%s %s does not carry the taint of the path', async (imports, body) => {
+    const [r] = await run(imports, body);
+    expect(r!.flows).toEqual([]);
+    expect(r!.constant).toBe(false);
+    expect(r!.unresolved[0]!.reason).toMatch(/^file content returned by \w+\(\)$/);
+  });
+
+  it('still traces the path itself and content written over the read value', async () => {
+    const [path, joined, both] = await run("import * as fs from 'fs';\nimport * as nodePath from 'path';", `
+      const file = './data/' + key; fs.readFileSync(file); sink(file);
+      sink(fs.readFileSync(nodePath.join('a', key)) && nodePath.join('a', key));
+      sink(fs.readFileSync(file, 'utf8') + key);`);
+    for (const r of [path, joined, both]) expect(kinds(r!)).toEqual(['url']);
+  });
+
+  it('only matches the Node modules', async () => {
+    const [project, method] = await run("const cache = { readFileSync: (v: string) => '<b>' + v }; function readFile(v: string) { return v; }", 'sink(cache.readFileSync(key)); sink(readFile(key));');
+    for (const r of [project, method]) expect(kinds(r!)).toEqual(['url']);
+    const [library] = await run("import { readFile } from 'some-lib';", 'sink(readFile(key));');
+    expect(library!.flows[0]!.approximations[0]).toMatch(/unmodeled call/);
+  });
+});
+
 describe('observables and signals', () => {
   it('follows Subject.next() / BehaviorSubject initial values / asObservable()', async () => {
     const [r] = await traceSink({

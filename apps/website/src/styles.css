@@ -70,6 +70,8 @@
   --trace-source: #f0b45b;
   --trace-sink: #f2557a;
   --trace-step: #5a6178;
+  --trace-source-text: var(--trace-source);
+  --trace-sink-text: var(--trace-sink);
   /* Severity: only on findings */
   --sev-critical: #f2557a;
   --sev-high: #f97352;
@@ -119,8 +121,10 @@
   --accent-soft: rgb(49 91 255 / 0.08);
   --accent-line: rgb(36 72 230 / 0.35);
   --focus: #2448e6;
+  --trace-source-text: #8f5a06;
+  --trace-sink-text: #c81e4f;
   --sev-critical: #c81e4f;
-  --sev-high: #c2410c;
+  --sev-high: #b03808;
   --sev-medium: #a16207;
   --sev-low: #2563eb;
   --sev-info: #6b6b74;
@@ -301,7 +305,7 @@
   /* Decorative version marker, not an availability check. */
   .version-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 0 rgb(34 197 94 / 0.45), 0 0 6px rgb(34 197 94 / 0.35); }
   @media (prefers-reduced-motion: no-preference) {
-    .version-pill::before { animation: version-pulse 2.4s ease-in-out infinite; }
+    .version-pill::before { animation: version-pulse 2.4s ease-in-out 2; }
     @keyframes version-pulse {
       0% { box-shadow: 0 0 0 0 rgb(34 197 94 / 0.45), 0 0 6px rgb(34 197 94 / 0.35); }
       70%, 100% { box-shadow: 0 0 0 5px rgb(34 197 94 / 0), 0 0 6px rgb(34 197 94 / 0.15); }
@@ -321,16 +325,20 @@
   .section-head h2 { margin: 0; }
   .section-head p { margin: 0; }
 
-  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: center; padding-block: clamp(3rem, 7vw, 6rem) var(--space-8); }
+  .hero { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(3rem, 5vw, 5rem); row-gap: var(--space-6); padding-block: clamp(2rem, 4vw, 3.5rem) var(--space-7); }
   .hero-copy { display: grid; gap: var(--space-5); align-content: start; }
+  .hero ngb-bastion-scene { grid-area: 1 / 2 / span 2; align-self: center; margin-right: calc(-1 * clamp(0rem, (100vw - var(--shell)) / 2, 8rem)); }
+  /* The stage is empty above the tower; without this the scene sits lower than the text. */
+  .hero .bastion-stage { margin-top: -14%; }
+  .hero-stats { align-self: start; }
   .hero h1 { margin: 0; font-size: var(--text-display); letter-spacing: var(--tracking-display); line-height: 1.12; font-weight: 600; max-width: none; }
-  .hero .lead { margin: 0; max-width: 34rem; }
+  .hero .lead { margin: 0; max-width: 32rem; }
   .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  .hero-note { margin: 0; font-size: var(--text-xs); color: var(--text-subtle); display: flex; align-items: center; gap: 0.5rem; }
-  .hero-note::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--trace-source); }
-  @media (max-width: 960px) {
-    .hero { grid-template-columns: minmax(0, 1fr); padding-top: var(--space-7); }
-    .hero h1 { max-width: 22ch; }
+  @media (max-width: 1080px) {
+    .hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--space-5); padding-top: var(--space-7); }
+    .hero ngb-bastion-scene { grid-area: auto; margin-right: 0; }
+    .hero .bastion-stage { margin-top: 0; }
+    .hero .lead { max-width: 34rem; }
   }
 
   .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
@@ -642,11 +650,57 @@
   .btn-ghost { border-color: transparent; color: var(--text-muted); padding-inline: 0.75rem; text-decoration: underline 1px transparent; text-underline-offset: 0.45em; transition: color var(--dur) var(--ease), text-decoration-color var(--dur) var(--ease); }
   .btn-ghost:hover { background: transparent; border-color: transparent; color: var(--accent); text-decoration-color: var(--accent-line); }
   .btn-ghost svg { width: 0.85rem; height: 0.85rem; }
-  .hero-stats { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-6); margin: var(--space-2) 0 0; padding-top: var(--space-5); border-top: 1px solid var(--border); }
+  .hero-stats { display: flex; gap: var(--space-4) clamp(1.25rem, 3vw, 2rem); margin: 0; padding-top: var(--space-5); border-top: 1px solid var(--border); }
   .hero-stats div { display: grid; gap: 0.15rem; }
   .hero-stats dt { font: 500 1.35rem / 1.1 var(--font-mono); letter-spacing: -0.02em; color: var(--text); }
   .hero-stats dd { margin: 0; font-size: var(--text-xs); color: var(--text-subtle); }
   .text-link { font: 500 var(--ui-size) / 1.4 var(--font-ui); letter-spacing: var(--ui-tracking); text-transform: uppercase; }
+
+  /* --- Landing: bastion scene ------------------------------------------- */
+  .bastion { margin: 0; }
+  .bastion-stage { position: relative; aspect-ratio: 1.42; }
+  .bastion-still, .bastion-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .bastion-still { background: url('/brand/bastion-dark.svg') center / 100% 100% no-repeat; }
+  :root[data-theme='light'] .bastion-still { background-image: url('/brand/bastion-light.svg'); }
+  /* The canvas fades in over an identical still, which then disappears without a gap. */
+  .bastion-stage canvas { opacity: 0; transition: opacity 400ms linear; }
+  .bastion-stage.live canvas { opacity: 1; }
+  .bastion-stage.live .bastion-still { visibility: hidden; transition: visibility 0s 400ms; }
+  .bastion-sources { list-style: none; margin: 0; padding: 0; }
+  .bastion-sources li {
+    position: absolute; width: max-content; margin-top: clamp(0.9rem, 4.4cqw, 2.3rem); transform: translateX(-50%);
+    font: 500 0.75rem / 1.3 var(--font-mono); color: var(--text-muted);
+  }
+  .bastion-stage { container-type: inline-size; }
+  @media (max-width: 1320px) {
+    .bastion-sources li:first-child { transform: translateX(-32%); }
+    .bastion-sources li:last-child { transform: translateX(-68%); }
+  }
+  .bastion-toggle {
+    position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; gap: 0.45rem; height: 2.25rem; padding: 0 0.7rem;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-muted);
+    font: 500 0.75rem / 1 var(--font-ui); cursor: pointer; transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+  }
+  .bastion-toggle:hover { color: var(--text); border-color: var(--border-strong); }
+  .bastion-toggle svg { width: 0.85rem; height: 0.85rem; }
+  @media (max-width: 560px) {
+    .bastion-toggle { width: 2.5rem; height: 2.5rem; padding: 0; justify-content: center; }
+    .bastion-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+  .bastion figcaption { margin-top: var(--space-4); font-size: var(--text-xs); color: var(--text-subtle); }
+  .bastion figcaption p { margin: 0.5rem 0 0; }
+  .bastion-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; list-style: none; margin: 0; padding: 0; color: var(--text-muted); }
+  .bastion-legend li { display: inline-flex; align-items: center; gap: 0.55rem; }
+  .bastion-legend li::before { content: ''; width: 8px; height: 11px; background: var(--packet); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  .is-untrusted { --packet: var(--trace-source); }
+  .is-safe { --packet: #a9bbff; }
+  .is-caught { --packet: var(--trace-sink); }
+  :root[data-theme='light'] .is-safe { --packet: var(--brand); }
+
+  /* --- Landing: scan output --------------------------------------------- */
+  .proof { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: center; border-top: 0; }
+  .proof .section-head { margin: 0; }
+  @media (max-width: 960px) { .proof { grid-template-columns: minmax(0, 1fr); } .proof .section-head { order: -1; } }
 
   /* --- Landing: data-flow engine ---------------------------------------- */
   .engine-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
@@ -660,19 +714,45 @@
     content: ''; position: absolute; left: 7px; top: 1.6rem; bottom: 1.6rem; width: 2px; border-radius: 2px;
     background: linear-gradient(var(--trace-source), var(--trace-step) 22%, var(--trace-step) 78%, var(--trace-sink));
   }
+  /* The line and the packet end at the sink: the last step covers whatever would continue below its marker. */
+  .flow-node:last-child { z-index: 2; }
+  .flow-node:last-child::before { content: ''; position: absolute; left: 0; top: 2rem; bottom: 0; width: 16px; background: var(--bg); }
   .flow-node { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
   .flow-marker { position: relative; z-index: 1; width: 16px; height: 16px; margin-top: 1.25rem; display: grid; place-items: center; }
   .flow-marker::before { content: ''; width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--trace-step); }
   .k-source .flow-marker::before { background: var(--trace-source); box-shadow: 0 0 0 5px rgb(240 180 91 / 0.16); }
   .k-sink .flow-marker::before { background: var(--trace-sink); box-shadow: 0 0 0 5px rgb(242 85 122 / 0.16); }
-  .flow-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0.85rem 1rem 0.9rem; transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease); }
-  .flow-node:hover .flow-card { border-color: var(--border-strong); transform: translateX(2px); }
+  .flow-card { position: relative; min-width: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); padding: 0.85rem 1rem 0.9rem; }
+  /* A packet that stays on the reading line while the steps pass it (sticky, so no script and no animation). */
+  .flow-wrap { position: relative; }
+  .flow-track { position: absolute; z-index: 1; left: 0; top: 1.05rem; bottom: 0; width: 16px; pointer-events: none; }
+  .flow-track i { position: sticky; top: 45vh; display: block; width: 16px; height: 22px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: linear-gradient(90deg, color-mix(in srgb, white 18%, var(--trace-source)) 50%, color-mix(in srgb, black 18%, var(--trace-source)) 50%); }
+  /* Steps are slabs of the same stone as the fort. They lie on the floor below the reading line and stand up as they
+     reach it. Without scroll-driven animations, with reduced motion and in print, they are plain upright cards. */
+  @media screen and (prefers-reduced-motion: no-preference) {
+    @supports ((animation-timeline: view()) and (animation-range: entry)) {
+      .flow { gap: var(--space-5); }
+      .flow-node { view-timeline: --step block; }
+      .flow-card { --slab: 16px; transform-style: preserve-3d; animation: slab linear both; animation-timeline: --step; animation-range: cover 0% cover 100%; }
+      .flow-card::before, .flow-card::after { content: ''; position: absolute; left: -1px; right: -1px; height: var(--slab); background: var(--slab-side); backface-visibility: hidden; }
+      .flow-card::before { bottom: 100%; transform-origin: bottom; transform: rotateX(90deg); }
+      .flow-card::after { top: 100%; transform-origin: top; transform: rotateX(-90deg); }
+      .flow-node { --slab-side: color-mix(in srgb, var(--brand) 38%, var(--surface)); }
+      .flow-node.k-source { --slab-side: color-mix(in srgb, var(--trace-source) 60%, var(--surface)); }
+      .flow-node.k-sink { --slab-side: color-mix(in srgb, var(--trace-sink) 60%, var(--surface)); }
+      @keyframes slab {
+        0% { transform: perspective(900px) translate3d(0, -20px, -220px) rotateX(58deg); }
+        38%, 74% { transform: perspective(900px) translate3d(0, 0, 0) rotateX(0deg); }
+        100% { transform: perspective(900px) translate3d(0, 10px, -120px) rotateX(-42deg); }
+      }
+    }
+  }
   .k-source .flow-card { border-color: color-mix(in srgb, var(--trace-source) 35%, var(--border)); }
   .k-sink .flow-card { border-color: color-mix(in srgb, var(--trace-sink) 40%, var(--border)); }
   .flow-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; font: 500 var(--text-label) / 1.4 var(--font-mono); }
   .flow-kind { letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-subtle); }
-  .k-source .flow-kind { color: var(--trace-source); }
-  .k-sink .flow-kind { color: var(--trace-sink); }
+  .k-source .flow-kind { color: var(--trace-source-text); }
+  .k-sink .flow-kind { color: var(--trace-sink-text); }
   .flow-loc { color: var(--accent); letter-spacing: 0.01em; }
   .flow-code { margin: 0.55rem 0 0; padding: 0.55rem 0.7rem; border-radius: var(--radius-sm); background: var(--code-bg); border: 1px solid var(--code-border); color: var(--code-text); font: 400 0.8rem / 1.6 var(--font-mono); overflow-x: auto; white-space: pre; scrollbar-width: thin; }
   .flow-code span { color: var(--shiki-dark); }
@@ -694,7 +774,7 @@
   .verdict { display: inline-flex; align-items: center; gap: 0.45rem; font: 500 var(--text-label) / 1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
   .verdict svg { width: 1rem; height: 1rem; }
   .verdict-ok { color: var(--ok); }
-  .verdict-bad { color: var(--trace-sink); }
+  .verdict-bad { color: var(--trace-sink-text); }
   @media (max-width: 900px) { .compare { grid-template-columns: minmax(0, 1fr); } .compare-caption { min-height: 0; } }
 
   /* --- Landing: features, panels ---------------------------------------- */
@@ -755,4 +835,4 @@
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; animation-timing-function: var(--ease); }
 
 /* Component hosts are inline by default; inside grids they must be able to shrink. */
-ngb-code-block, ngb-data-flow, ngb-terminal-demo, ngb-rendered-content, ngb-docs-shell { display: block; min-width: 0; }
+ngb-code-block, ngb-bastion-scene, ngb-data-flow, ngb-terminal-demo, ngb-rendered-content, ngb-docs-shell { display: block; min-width: 0; }

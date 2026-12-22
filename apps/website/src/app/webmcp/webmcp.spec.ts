@@ -10,7 +10,7 @@ import * as client from './worker-client';
 
 describe('generated rule catalog', () => {
   it('paginates all canonical rules in stable order and combines filters', () => {
-    expect(getRules({}).total).toBe(100);
+    expect(getRules({}).total).toBe(150);
     expect(getRules({ offset: 10, limit: 2 }).rules.map(r => r.id)).toEqual(['NGB011', 'NGB012']);
     const page = getRules({ category: 'sensitive-data', severity: 'high' });
     expect(page.rules.some(r => r.id === 'NGB018')).toBe(true);
@@ -46,7 +46,7 @@ describe('snippet adapter and renderer', () => {
     expect(result.findings[0]).toMatchObject({ ruleId: 'NGB018', severity: 'high',
       location: { file: 'snippet.ts', line: 2, column: 22 } });
     expect(result.rulesExecuted).toEqual(['NGB018']);
-    expect(result.rulesSkipped).toHaveLength(99);
+    expect(result.rulesSkipped).toHaveLength(149);
     expect(await analyzeSnippet({ code })).toMatchObject({ findings: result.findings });
     const report = generateReport({ analysisId: result.analysisId });
     expect(report.html).toContain('data-severity="high"');
@@ -93,7 +93,7 @@ describe('Angular application provider', () => {
     expect(calls).toHaveLength(6);
     for (const [, options] of calls) expect(options.signal.aborted).toBe(false);
     const invoke = (name: string, args: object) => calls.find(([t]) => t.name === 'ngbastion_' + name)![0].execute(args, {});
-    expect(await invoke('get_rules', { limit: 1 })).toMatchObject({ total: 100 });
+    expect(await invoke('get_rules', { limit: 1 })).toMatchObject({ total: 150 });
     expect(await invoke('explain_rule', { ruleId: 'NGB018' })).toMatchObject({ id: 'NGB018' });
     expect(await invoke('search_rules', { query: '' })).toMatchObject({ status: 'error' });
     expect(await invoke('analyze_snippet', { code: '' })).toMatchObject({ status: 'error' });

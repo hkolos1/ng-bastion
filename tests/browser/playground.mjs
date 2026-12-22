@@ -58,7 +58,7 @@ try {
   ]);
   const call = (name, input = {}) => native.webmcp.callTool('ngbastion_' + name, input);
   assert.equal((await call('get_installation')).package, 'ngbastion');
-  assert.equal((await call('get_rules', { limit: 1 })).total, 100);
+  assert.equal((await call('get_rules', { limit: 1 })).total, 150);
   assert.equal((await call('explain_rule', { ruleId: 'NGB018' })).id, 'NGB018');
   assert.equal((await call('search_rules', { query: 'NGB018' })).rules[0].id, 'NGB018');
   assert.ok(!loaded.some(url => /\/(inspect\.worker|report)-/.test(url)));

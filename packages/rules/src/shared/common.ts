@@ -1,6 +1,7 @@
 import type * as ts from 'typescript';
 import {
   lowerConfidence,
+  minConfidence,
   type AnalysisContext,
   type CalleeInfo,
   type Confidence,
@@ -12,6 +13,7 @@ import {
   type TraceStep,
   type TypeOrigin,
 } from '@ngbastion/plugin-api';
+import { urlValidation, type UrlValidation } from './url-guards.js';
 
 export const ANGULAR_SANITIZER_MODULES = ['@angular/platform-browser', '@angular/core'];
 
@@ -95,6 +97,11 @@ export interface SinkReport {
   sinkCertain?: boolean;
   severity?: (flow: TaintFlow | undefined) => Severity | undefined;
   extraEvidence?: string[];
+  /**
+   * What validation of the value means for this sink: `safe` drops the finding, a confidence caps it.
+   * A value limited to a constant allowlist is always safe.
+   */
+  credit?: (v: UrlValidation) => Confidence | 'safe' | undefined;
 }
 
 export function sinkStep(ctx: AnalysisContext, node: ts.Node, description: string): TraceStep {
@@ -108,9 +115,23 @@ export function flowEvidence(flow: TaintFlow): string[] {
   ];
 }
 
+/**
+ * The value is `router.url` itself. Angular serializes it as one leading `/` plus encoded segments, so it stays on
+ * this origin. Decided on the expression: trace steps are for display and can omit a `.split()` or a second path.
+ */
+export function isOwnRoute(ctx: AnalysisContext, value: ts.Expression): boolean {
+  const e = strip(ctx, value);
+  return ctx.ts.isPropertyAccessExpression(e) && e.name.text === 'url' && is(ctx.symbols.typeOrigin(e.expression), '@angular/router', 'Router');
+}
+
 /** Standard source-to-sink reporting used by the taint-based rules. */
 export function reportSink(r: SinkReport): RuleFinding[] {
   const result: TaintResult = r.ctx.taint.trace(r.value, { context: r.context });
+  const reportsUnresolved = !!r.unresolvedMessage && !result.constant && !result.sanitized.length && result.unresolved.length > 0;
+  if (!result.flows.length && !reportsUnresolved) return [];
+  const v = urlValidation(r.ctx, r.sink, r.value, { context: r.context, strict: !result.flows.length });
+  const cap = v.exact ? 'safe' : r.credit?.(v);
+  if (cap === 'safe') return [];
   const penalty = r.sinkCertain === false ? 1 : 0;
   const extra = [...(r.extraEvidence ?? []), ...(r.sinkCertain === false ? ['sink matched by name; receiver type could not be resolved'] : [])];
   if (result.flows.length) {
@@ -120,14 +141,14 @@ export function reportSink(r: SinkReport): RuleFinding[] {
     return [{
       node: r.sink,
       message: r.message(flow),
-      confidence: lowerConfidence(flow.confidence, penalty),
+      confidence: minConfidence(lowerConfidence(flow.confidence, penalty), cap ?? 'high'),
       evidenceKind: 'dataflow',
       trace: [...flow.steps, sinkStep(r.ctx, r.sink, r.sinkDescription)],
-      evidence: [...flowEvidence(flow), ...others, ...extra, ...(result.truncated ? ['trace hit an analysis limit; other paths may exist'] : [])],
+      evidence: [...flowEvidence(flow), ...others, ...(cap ? v.evidence.map((e) => `guard: ${e}`) : []), ...extra, ...(result.truncated ? ['trace hit an analysis limit; other paths may exist'] : [])],
       ...(severity ? { severity } : {}),
     }];
   }
-  if (r.unresolvedMessage && !result.constant && !result.sanitized.length && result.unresolved.length) {
+  if (r.unresolvedMessage) {
     const severity = r.severity?.(undefined);
     return [{
       node: r.sink,

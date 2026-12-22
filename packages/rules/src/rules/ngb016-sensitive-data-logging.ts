@@ -25,7 +25,7 @@ function logSink(ctx: AnalysisContext, call: ts.CallExpression): string | undefi
   }
   const recvText = strip(ctx, recv).getText().replace(/\s+/g, '');
   const ro = ctx.symbols.typeOrigin(recv);
-  if (CONSOLE_METHODS.has(name) && (is(ro, ['dom', 'lib', '@types/node'], 'Console') || recvText === 'console' || recvText === 'window.console')) {
+  if (CONSOLE_METHODS.has(name) && (is(ro, ['dom', 'lib', 'node'], 'Console') || recvText === 'console' || recvText === 'window.console')) {
     return `console.${name}()`;
   }
   if (SENTRY_METHODS.has(name) && (ro?.module.startsWith('@sentry/') || recvText === 'Sentry')) return `Sentry.${name}()`;

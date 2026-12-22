@@ -1,0 +1,71 @@
+{
+  "name": "@ngbastion/eslint-plugin",
+  "version": "0.3.0",
+  "description": "NgBastion findings in ESLint: Angular-aware, cross-file security rules for your editor.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hkolos1/ng-bastion.git",
+    "directory": "packages/eslint-plugin"
+  },
+  "homepage": "https://github.com/hkolos1/ng-bastion#readme",
+  "bugs": {
+    "url": "https://github.com/hkolos1/ng-bastion/issues"
+  },
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "eslint-plugin",
+    "angular",
+    "security",
+    "sast",
+    "static-analysis",
+    "ngbastion"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.22.3 || >=24.15.0 <25"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "cp ../../LICENSE ."
+  },
+  "dependencies": {
+    "@angular/compiler": "~22.3.0",
+    "picomatch": "^4.0.7"
+  },
+  "peerDependencies": {
+    "@typescript-eslint/parser": "^8.0.0",
+    "eslint": "^9.0.0 || ^10.0.0",
+    "typescript": ">=5.8.0 <6.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@typescript-eslint/parser": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@ngbastion/config": "workspace:*",
+    "@ngbastion/core": "workspace:*",
+    "@ngbastion/plugin-api": "workspace:*",
+    "@ngbastion/rules": "workspace:*",
+    "@typescript-eslint/parser": "^8.73.0",
+    "eslint": "^10.15.0",
+    "typescript": "~6.0.3"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -26,8 +26,9 @@ Run the CLI from source after building: `node packages/cli/dist/bin.js scan exam
 | `packages/plugin-api` | Versioned rule contract (`PLUGIN_API_VERSION`) |
 | `packages/config` | Config schema, validation, presets, policies, loading |
 | `packages/core` | Workspace discovery, TypeScript program, templates, taint engine, scan orchestration |
-| `packages/rules` | Built-in rules NGB001–NGB050 and shared rule helpers |
+| `packages/rules` | Built-in rules NGB001–NGB150 and shared rule helpers |
 | `packages/cli` | `ngbastion` command, reporters (terminal, JSON, SARIF) |
+| `packages/eslint-plugin` | `@ngbastion/eslint-plugin`: every rule as an ESLint rule, with the engine bundled |
 | `apps/website` | [ngbastion.web.app](https://ngbastion.web.app): Angular 22 + AnalogJS app (landing, docs, rule pages, playground), statically pre-rendered |
 | `examples/angular-{20,21,22}` | Compatibility fixtures with installed framework packages |
 | `examples/vulnerable-showcase` | Intentionally vulnerable demo app (never deploy) |
@@ -71,5 +72,6 @@ Maintainers only. Contributors add changesets; nothing else is needed.
 2. Commit, then tag and push: `git tag -s vX.Y.Z && git push origin main vX.Y.Z`.
 3. `.github/workflows/release.yml` builds, tests, publishes to npm via Trusted Publishing (no tokens)
    and creates the GitHub release. It refuses a tag that does not match the package versions.
+   A package that is new on npm needs its trusted publisher set up first; otherwise the release stops at it.
 
 The website is deployed separately and manually to Firebase Hosting (see `apps/website/README.md`).

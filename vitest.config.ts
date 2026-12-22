@@ -7,6 +7,7 @@ const alias = {
   '@ngbastion/config': src('config/src/index.ts'),
   '@ngbastion/core': src('core/src/index.ts'),
   '@ngbastion/rules': src('rules/src/index.ts'),
+  '@ngbastion/eslint-plugin': src('eslint-plugin/src/index.ts'),
 };
 
 export default defineConfig({

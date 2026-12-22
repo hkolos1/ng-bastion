@@ -2,12 +2,17 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { Showcase } from './showcase';
 
-/** One real finding, followed through the showcase source code from source to sink. */
+/**
+ * One real finding, followed through the showcase source code from source to sink. The steps are ordinary HTML;
+ * styles.css turns them into 3D slabs that rise from the floor while the page scrolls.
+ */
 @Component({
   selector: 'ngb-data-flow',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
+    <div class="flow-wrap">
+    <div class="flow-track" aria-hidden="true"><i></i></div>
     <ol class="flow" aria-label="Data flow of {{ flow().ruleId }} from source to sink">
       @for (s of flow().steps; track $index; let first = $first; let last = $last) {
         <li class="flow-node" [class]="'flow-node k-' + s.kind" [style.--i]="$index">
@@ -23,6 +28,7 @@ import type { Showcase } from './showcase';
         </li>
       }
     </ol>
+    </div>
     <p class="flow-verdict">
       <span class="sev-badge" [class]="'sev-badge sev-' + flow().severity">{{ flow().severity }}</span>
       <a [routerLink]="'/rules/' + flow().ruleId.toLowerCase()"><strong>{{ flow().ruleId }}</strong>&ngsp;{{ flow().ruleName }}</a>

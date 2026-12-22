@@ -15,7 +15,12 @@ function prerenderRoutes(): string[] {
 
 export default defineConfig(({ mode }) => ({
   build: { target: ['es2022'] },
-  resolve: { mainFields: ['module'] },
+  // @analogjs/router imports some @angular/* packages it does not declare as peers. Without dedupe they resolve
+  // to whichever Angular version pnpm hoisted (the example apps use older ones), and prerendering fails with NG0201.
+  resolve: {
+    mainFields: ['module'],
+    dedupe: ['@angular/common', '@angular/compiler', '@angular/core', '@angular/platform-browser', '@angular/platform-server', '@angular/router'],
+  },
   plugins: [
     analog({
       ssr: true,

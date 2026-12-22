@@ -32,4 +32,9 @@ export function f(req: Request, res: Response) { res.send({ echo: req.body }); }
     expect(await srv(`export function a(req: Request, res: Response) { res.send('<a href="//' + req.get('host') + '/">home</a>'); }
 export function b(req: Request, socket: { send(v: string): void }) { socket.send(String(req.query['q'])); }`)).toEqual([]);
   });
+
+  it('false-positive regression: server-sent events are not HTML', async () => {
+    expect(await srv(`export function a(req: Request, res: Response) { res.setHeader('Content-Type', 'text/event-stream'); res.write(\`data: \${req.body.text}\\n\\n\`); }
+export function b(req: Request, res: Response) { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write('data: ' + req.query['q']); }`)).toEqual([]);
+  });
 });

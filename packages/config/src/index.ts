@@ -7,6 +7,7 @@ export {
   findConfigFile,
   readConfigFile,
   resolveConfig,
+  resolveConfigSync,
   loadConfig,
   type ConfigOverrides,
 } from './resolve.js';

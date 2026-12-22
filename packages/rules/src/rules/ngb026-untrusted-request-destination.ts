@@ -1,19 +1,19 @@
-import type * as ts from 'typescript';
 import { defineRule, lowerConfidence, type AnalysisContext, type RuleFinding, type Severity, type TaintFlow } from '@ngbastion/plugin-api';
 import { flowEvidence, hasFixedOrigin, sinkStep } from '../shared/common.js';
 import { authSignals } from '../shared/auth.js';
 import { requestCalls, urlParts, type RequestCall } from '../shared/http.js';
 import { sensitiveValue } from '../shared/sensitivity.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation } from '../shared/url-guards.js';
 
 /** Sources an attacker controls for another user's browser. */
 const ATTACKER = new Set(['url', 'message', 'window-name', 'referrer']);
+const relevant = (f: TaintFlow) => ATTACKER.has(f.source.kind);
 const MUTATING = new Set(['post', 'put', 'patch', 'delete']);
 
 type Position = 'origin' | 'path';
 
 /** Where the first attacker-controlled part sits in the URL. */
-function taintedPart(ctx: AnalysisContext, r: RequestCall): { flow: TaintFlow; position: Position; expr: ts.Expression; prefix: string } | undefined {
+function taintedPart(ctx: AnalysisContext, r: RequestCall): { flow: TaintFlow; position: Position; prefix: string } | undefined {
   const parts = urlParts(ctx, r.url);
   let prefix = '';
   let dynamicBase = false;
@@ -24,7 +24,7 @@ function taintedPart(ctx: AnalysisContext, r: RequestCall): { flow: TaintFlow; p
     }
     if (/[?#]/.test(prefix)) return undefined; // query / fragment values do not choose the destination
     const result = ctx.taint.trace(p.expr, { context: 'url' });
-    const flow = result.flows.find((f) => ATTACKER.has(f.source.kind));
+    const flow = result.flows.find(relevant);
     if (!flow) {
       dynamicBase = true;
       prefix += '\uE000';
@@ -33,14 +33,13 @@ function taintedPart(ctx: AnalysisContext, r: RequestCall): { flow: TaintFlow; p
     const fixed = dynamicBase || hasFixedOrigin(prefix)
       || (prefix.length > 1 && prefix[0] === '/' && prefix[1] !== '/' && prefix[1] !== '\\')
       || (prefix.length > 0 && !/^[a-z][a-z0-9+.-]*:/i.test(prefix) && !/^[/\\]/.test(prefix) && /\//.test(prefix));
-    return { flow, position: fixed ? 'path' : 'origin', expr: p.expr, prefix };
+    if (fixed && urlValidation(ctx, r.node, p.expr, { relevant }).segment) {
+      prefix += '\uE000';
+      continue; // validated identifier; a later segment may still be tainted
+    }
+    return { flow, position: fixed ? 'path' : 'origin', prefix };
   }
   return undefined;
-}
-
-/** A dominating `/^…$/.test(x)` or `.match()` guard on a traced name counts as validation of a path segment. */
-function regexGuarded(ctx: AnalysisContext, node: ts.Node, names: Set<string>): boolean {
-  return ctx.flow.guards(node).some((g) => /\/\^[^/]*\$\/[gimsuy]*\.test\(|\.match\(\/\^/.test(g.condition.getText()) && [...names].some((n) => g.condition.getText().includes(n)));
 }
 
 export const ngb026 = defineRule({
@@ -60,7 +59,7 @@ export const ngb026 = defineRule({
         'URL decomposition: template literals, `+` concatenation and `const` URL variables; values after `?` or `#` are not destinations and are ignored',
         'Origin control (high severity with an auth header, credentials or a sensitive body; otherwise medium): the attacker value is first, or follows only a scheme / `/`',
         'Path control: a fixed `https://host/`, `/api/…`, relative `api/…` or configured base (`environment.apiUrl`) precedes the value — medium severity for state-changing methods (POST/PUT/PATCH/DELETE), low for reads',
-        'Recognized validation: `encodeURIComponent()` and numeric conversion on the value, host allowlists / same-origin checks (as NGB011) for origin control, anchored regex tests (`/^[\\w-]+$/.test(id)`) for path segments',
+        'Recognized validation: `encodeURIComponent()` and numeric conversion on the value, host allowlists / same-origin checks (as NGB011) for origin control, completely anchored patterns without `/`, `%`, `?`, `#` (`/^[\\w-]+$/.test(id)`) or a constant allowlist for every tainted path segment; also inside project validators',
       ],
       limitations: [
         "`encodeURIComponent('..')` is still `..`; a single path level can be traversed after encoding. This is accepted as mitigation (one segment can no longer inject `/`).",
@@ -91,13 +90,12 @@ this.http.delete(\`/api/projects/\${encodeURIComponent(id)}\`).subscribe();`,
     for (const r of requestCalls(ctx)) {
       const hit = taintedPart(ctx, r);
       if (!hit) continue;
-      const names = valueNames(ctx, hit.expr, hit.flow.steps.map((s) => s.symbol ?? '').filter(Boolean));
       const evidence = [...flowEvidence(hit.flow), `URL prefix before the value: ${hit.prefix ? JSON.stringify(hit.prefix.replace(/\uE000/g, '${…}')) : '(none)'}`];
       let severity: Severity;
       let confidence = hit.flow.confidence;
       let message: string;
       if (hit.position === 'origin') {
-        const v = urlValidation(ctx, r.node, names);
+        const v = urlValidation(ctx, r.node, r.url, { relevant });
         if (v.host === 'strong') continue;
         if (v.host) confidence = lowerConfidence(confidence);
         const body = r.body ? sensitiveValue(ctx, r.body) : undefined;
@@ -111,7 +109,6 @@ this.http.delete(\`/api/projects/\${encodeURIComponent(id)}\`).subscribe();`,
         message = `${r.api} sends a request to a destination chosen by ${hit.flow.source.description}${carries.length ? ` together with ${carries.join(' and ')}` : ''}; an attacker can point it at their own server.`;
         evidence.push(...(v.evidence.length ? v.evidence.map((e) => `validation: ${e}`) : []), ...(viaInterceptor && !carries.length ? ['the application attaches Authorization headers to HttpClient requests (interceptor)'] : []), ...(body?.evidence ?? []));
       } else {
-        if (regexGuarded(ctx, r.node, names)) continue;
         const mutating = !!r.method && MUTATING.has(r.method);
         severity = mutating ? 'medium' : 'low';
         if (!mutating) confidence = lowerConfidence(confidence);

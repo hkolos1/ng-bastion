@@ -319,6 +319,13 @@ export interface RuleFinding {
 
 export interface SecurityRule {
   meta: RuleMetadata;
+  /**
+   * Set when a finding in one file depends on `index` or `templates` entries of another file (for
+   * example "a sanitizer is registered somewhere"). Editors may analyze only the edited file: other
+   * rules then see an `index` and `templates` narrowed to it. `sourceFiles` and tracing always cover
+   * the whole program.
+   */
+  wholeProgram?: boolean;
   analyze(context: AnalysisContext): RuleFinding[] | Promise<RuleFinding[]>;
 }
 

@@ -5,13 +5,14 @@ import { LANDING, SHOWCASE } from './showcase';
 import { TerminalDemo } from './terminal-demo';
 import { DataFlow } from './data-flow';
 import { CodeBlock } from '../ui/code-block';
+import { BastionScene } from './bastion/bastion-scene';
 
 const DESCRIPTION = 'NgBastion is an Angular-aware, local-first security scanner. It traces untrusted data from URLs, messages and API responses to dangerous sinks and explains every finding.';
 
 @Component({
   selector: 'ngb-home-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TerminalDemo, DataFlow, CodeBlock],
+  imports: [RouterLink, BastionScene, TerminalDemo, DataFlow, CodeBlock],
   template: `
     <div class="hero-wrap">
       <div class="shell">
@@ -24,18 +25,27 @@ const DESCRIPTION = 'NgBastion is an Angular-aware, local-first security scanner
               <a class="btn" routerLink="/rules">Browse {{ showcase.ruleCount }} rules</a>
               <a class="btn btn-ghost" routerLink="/playground">Playground<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
             </div>
-            <dl class="hero-stats">
-              <div><dt>{{ showcase.ruleCount }}</dt><dd>security rules</dd></div>
-              <div><dt>20–22</dt><dd>Angular versions tested</dd></div>
-              <div><dt>0</dt><dd>network requests per scan</dd></div>
-            </dl>
           </div>
-          <ngb-terminal-demo [data]="showcase" />
+          <ngb-bastion-scene />
+          <dl class="hero-stats">
+            <div><dt>{{ showcase.ruleCount }}</dt><dd>security rules</dd></div>
+            <div><dt>20–22</dt><dd>Angular versions tested</dd></div>
+            <div><dt>0</dt><dd>network requests per scan</dd></div>
+          </dl>
         </section>
       </div>
     </div>
 
     <div class="shell">
+      <section class="section proof" aria-labelledby="proof-h">
+        <ngb-terminal-demo [data]="showcase" />
+        <div class="section-head">
+          <h2 id="proof-h">Every finding shows its route.</h2>
+          <p class="lead">A scan prints where the value came from, each place it passed through and the call that makes it dangerous. Switch between findings to compare their traces.</p>
+          <a class="text-link" routerLink="/docs/getting-started/reading-findings">How to read a finding →</a>
+        </div>
+      </section>
+
       <section class="section engine" aria-labelledby="engine-h">
         <div class="engine-grid">
           <div class="section-head sticky-head">
@@ -162,7 +172,7 @@ export class HomePage {
   protected readonly landing = LANDING;
   protected readonly enginePoints: [string, string][] = [
     ['Symbols, not names', 'APIs are identified through the TypeScript TypeChecker, with import-based fallback when dependencies are not installed.'],
-    ['Across your codebase', 'Arguments, returns, class fields and injected services across files, plus selected RxJS operators and signals.'],
+    ['Across your codebase', 'Arguments, returns, class fields, injected services and component inputs across files, plus RxJS operators, signals and NgRx stores.'],
     ['Context-aware sanitizers', 'An HTML sanitizer does not make a URL safe; bypassSecurityTrust* never counts as sanitization.'],
     ['Bounded and explicit', 'Depth, call-site and time limits; when one is hit you get a diagnostic, not silence.'],
   ];

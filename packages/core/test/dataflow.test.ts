@@ -231,9 +231,9 @@ describe('taint engine: RxJS and signals', () => {
   });
 
   it('reports unsupported operators instead of guessing', async () => {
-    const [r] = await traceSink({ 'a.ts': `${SINK}import { scan } from 'rxjs';\n${ROUTE}export class C { r = inject(ActivatedRoute); go() { this.r.fragment.pipe(scan((a: string, b) => a + b, '')).subscribe(v => sink(v)); } }` });
+    const [r] = await traceSink({ 'a.ts': `${SINK}import { expand, of } from 'rxjs';\n${ROUTE}export class C { r = inject(ActivatedRoute); go() { this.r.fragment.pipe(expand((v) => of(v))).subscribe(v => sink(v)); } }` });
     expect(r!.flows).toHaveLength(0);
-    expect(r!.unresolved[0]!.reason).toMatch(/unsupported: RxJS operator scan/);
+    expect(r!.unresolved[0]!.reason).toMatch(/unsupported: RxJS operator expand/);
   });
 
   it('follows signal(), set(), computed() and toSignal()', async () => {

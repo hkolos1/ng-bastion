@@ -57,11 +57,13 @@ HIGH     NGB001  Unsafe HTML trust bypass  confidence: high · dataflow
 - **Selected RxJS and signals support**: `map`, `switchMap`/`mergeMap`/`concatMap`/`exhaustMap`,
   `tap`/`filter`/`take`…, `catchError`, `startWith`, `of`/`from`/`defer`, Subjects, `signal`,
   `computed`, `linkedSignal`, `toSignal`, `toObservable`, `firstValueFrom`.
+- **Component inputs and stores**: `@Input()` / `input()` back to parent templates, NgRx Store and SignalStore per
+  state field.
 - **Source-to-sink traces** with file, line, symbol and transformation for every data-flow finding.
 - **Severity and confidence are separate**; heuristic findings are labelled as such.
 - **Bounded analysis**: depth, call-site, file-hop, node and time limits; when one is hit you get an
   explicit `analysis-incomplete` diagnostic instead of silent gaps.
-- **100 security rules** (below), **terminal / HTML / JSON / SARIF 2.1.0** reports, **CI security gates**.
+- **150 security rules** (below), **terminal / HTML / JSON / SARIF 2.1.0** reports, **CI security gates**.
 - **Enterprise configuration**: presets, shared configs, organizational policies with mandatory
   rules, expiring exceptions, inline suppressions with required justification.
 - **Local-first**: no telemetry, no uploads, no network access during scans.
@@ -108,6 +110,29 @@ ngbastion doctor                           # read-only environment check
 Exit codes: **0** success · **1** security gate failed · **2** configuration or execution error.
 
 Open the HTML file directly in a browser to explore severity, confidence, source-to-sink evidence and remediation. HTML requires an output path. Add `--redact-source` to withhold snippets, finding messages, trace descriptions and diagnostic messages before sharing. Paths and rule metadata remain visible. Use the browser’s Print command to export the current filtered selection, including all its pages.
+
+### ESLint and IDE
+
+`@ngbastion/eslint-plugin` shows the same findings in the editor and in `eslint` runs (ESLint 9 or 10, flat config):
+
+```js
+// eslint.config.mjs
+import tseslint from 'typescript-eslint';
+import ngbastion from '@ngbastion/eslint-plugin';
+
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: tseslint.parser,
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+  },
+  ngbastion.configs.recommended,
+];
+```
+
+ESLint reports only the files it lints. Workflows, hosting configuration and other non-TypeScript files need the CLI. [Setup and limits](apps/website/content/docs/eslint.md)
 
 ### Configuration
 
@@ -237,6 +262,56 @@ policies, exceptions, inline suppressions, analysis limits and trusted sanitizer
 | NGB098 | TLS certificate validation disabled | High |
 | NGB099 | Untrusted module federation remote | High |
 | NGB100 | Untrusted import map | High |
+| NGB101 | Reusable trust-bypass pipe or helper | Medium |
+| NGB102 | Weakened DOMPurify configuration | High |
+| NGB103 | Markdown rendered as trusted raw HTML | High |
+| NGB104 | Rich-text editor sanitization disabled | High |
+| NGB105 | Untrusted HTML in UI components | High |
+| NGB106 | Untrusted HTML in jQuery or D3 | High |
+| NGB107 | Untrusted HTML in map popups | High |
+| NGB108 | Grid cell renderer returns unescaped HTML | Medium |
+| NGB109 | Untrusted document in a same-origin Blob URL | High |
+| NGB110 | Static CSP nonce | Medium |
+| NGB111 | Route guard that always allows navigation | Medium |
+| NGB112 | Auth library persists tokens in localStorage | High |
+| NGB113 | Auth library attaches tokens to any origin | High |
+| NGB114 | Password grant used from the browser | Medium |
+| NGB115 | OAuth client secret used in browser code | High |
+| NGB116 | Sensitive store state persisted in the browser | High |
+| NGB117 | State devtools enabled in production | Low |
+| NGB118 | Auth library logs tokens or personal data | Medium |
+| NGB119 | WebAuthn ceremony without a server-verified challenge | High |
+| NGB120 | Session replay or telemetry without masking | Medium |
+| NGB121 | Permissive Firebase security rules | Critical |
+| NGB122 | Admin credentials in browser code | Critical |
+| NGB123 | AI provider key exposed in the browser | High |
+| NGB124 | GraphQL document built from untrusted input | Medium |
+| NGB125 | Catastrophic regular expression on untrusted input | Medium |
+| NGB126 | Angular SSR host allowlist disabled | High |
+| NGB127 | Registry credential committed in package manager config | High |
+| NGB128 | Secret in Docker build arguments or environment | High |
+| NGB129 | nginx alias path traversal | High |
+| NGB130 | Missing clickjacking protection | Medium |
+| NGB131 | Electron renderer isolation weakened | High |
+| NGB132 | Electron web security disabled | High |
+| NGB133 | Untrusted URL opened with Electron shell.openExternal | High |
+| NGB134 | Generic Electron IPC exposed to the page | High |
+| NGB135 | Electron permission handler grants everything | Medium |
+| NGB136 | Electron certificate validation bypassed | High |
+| NGB137 | Mobile app allows cleartext or mixed content | Medium |
+| NGB138 | Mobile web view allows navigation to any site | High |
+| NGB139 | Credentials in unencrypted mobile storage | Medium |
+| NGB140 | Web view debugging enabled in release builds | Medium |
+| NGB141 | XML external entity expansion enabled | High |
+| NGB142 | Unsafe deserialization | High |
+| NGB143 | Archive extraction path traversal | High |
+| NGB144 | Unsafe file upload handling | Medium |
+| NGB145 | JWT lifetime not enforced | High |
+| NGB146 | Mass assignment from the request body | Medium |
+| NGB147 | Static file server exposes project files | High |
+| NGB148 | Security headers explicitly disabled | Medium |
+| NGB149 | GraphQL server protections disabled | Low |
+| NGB150 | Untrusted reverse-proxy target | High |
 
 Every rule documents its detected patterns, limitations, false-positive considerations and
 remediation: `ngbastion explain <ID>` or the generated rule pages of the documentation site.

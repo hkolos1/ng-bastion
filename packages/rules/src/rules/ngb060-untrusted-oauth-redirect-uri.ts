@@ -1,7 +1,7 @@
 import type * as ts from 'typescript';
 import { defineRule, type AnalysisContext, type RuleFinding, type TaintFlow } from '@ngbastion/plugin-api';
 import { constantPrefix, flowEvidence, hasFixedOrigin, memberName, sinkStep, strip } from '../shared/common.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation } from '../shared/url-guards.js';
 
 const KEYS = new Set(['redirect_uri', 'redirectUri', 'redirectUrl', 'post_logout_redirect_uri', 'postLogoutRedirectUri', 'silentRefreshRedirectUri', 'silent_redirect_uri', 'popup_redirect_uri']);
 /** Sources that only describe the application's own current URL: the origin stays fixed. */
@@ -59,7 +59,7 @@ export const ngb060 = defineRule({
       const result = ctx.taint.trace(value, { context: 'generic' });
       const flow: TaintFlow | undefined = result.flows.find((f) => f.source.kind !== 'request-header' && !OWN_URL.test(f.source.description));
       if (!flow) return;
-      const v = urlValidation(ctx, sink, valueNames(ctx, value, result.names));
+      const v = urlValidation(ctx, sink, value, { context: 'generic' });
       if (v.host === 'strong') return;
       findings.push({
         node: sink,

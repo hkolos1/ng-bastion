@@ -80,7 +80,8 @@ export function packageOfFile(fileName: string): string | undefined {
   if (/\/typescript\/lib\/lib\.dom(\.iterable|\.asynciterable)?\.d\.ts$/.test(norm)) return 'dom';
   if (/\/typescript\/lib\/lib\.[^/]+\.d\.ts$/.test(norm)) return 'lib';
   const all = [...norm.matchAll(/\/node_modules\/((?:@[^/]+\/)?[^/]+)\//g)].filter((m) => m[1] !== '.pnpm');
-  return all.length ? all[all.length - 1]![1] : undefined;
+  // `@types/express` describes `express`; `@types/scope__name` describes `@scope/name`.
+  return all.at(-1)?.[1]?.replace(/^@types\/(?:(.+?)__)?(.+)$/, (_, scope: string | undefined, name: string) => (scope ? `@${scope}/${name}` : name));
 }
 
 export const ASSIGNMENT_OPERATORS = new Set([

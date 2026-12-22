@@ -50,7 +50,11 @@ export class Symbols implements SymbolResolver {
   }
 
   declarationOf(expression: ts.Expression): ts.Declaration | undefined {
-    const sym = this.symbolAt(skipOuter(expression));
+    const e = skipOuter(expression);
+    // `{ x }`: the name resolves to the property; the value is the variable `x`.
+    const sym = ts.isIdentifier(e) && e.parent && ts.isShorthandPropertyAssignment(e.parent) && e.parent.name === e
+      ? this.resolveAlias(this.checker.getShorthandAssignmentValueSymbol(e.parent))
+      : this.symbolAt(e);
     return sym?.valueDeclaration ?? sym?.declarations?.[0];
   }
 
@@ -60,6 +64,12 @@ export class Symbols implements SymbolResolver {
   }
 
   private moduleOf(decl: ts.Node): string {
+    // `declare module 'fs' { … }` (@types/node) names the module; its `global { … }` blocks do not.
+    for (let p: ts.Node | undefined = decl.parent; p; p = p.parent) {
+      if (!ts.isModuleDeclaration(p)) continue;
+      if (p.flags & ts.NodeFlags.GlobalAugmentation) break;
+      if (ts.isStringLiteral(p.name)) return p.name.text;
+    }
     const fileName = decl.getSourceFile().fileName;
     return packageOfFile(fileName) ?? fileName;
   }
@@ -186,6 +196,11 @@ export class Symbols implements SymbolResolver {
    * checker cannot infer it (e.g. `inject(Service)` while `@angular/core` is unresolved).
    */
   declaredClass(expression: ts.Expression): ts.ClassDeclaration | undefined {
+    return this.declaredClassOf(this.declarationOf(expression));
+  }
+
+  /** Same as `declaredClass`, starting from the declaration of a parameter, property or variable. */
+  declaredClassOf(decl: ts.Declaration | undefined): ts.ClassDeclaration | undefined {
     const classOf = (id: ts.Node | undefined) => {
       const d = id && this.symbolAt(id)?.declarations?.[0];
       return d && ts.isClassDeclaration(d) && this.isProjectNode(d) ? d : undefined;
@@ -197,7 +212,6 @@ export class Symbols implements SymbolResolver {
       if (ts.isNewExpression(e)) return classOf(e.expression);
       return undefined;
     };
-    const decl = this.declarationOf(expression);
     if (!decl) return undefined;
     if (ts.isParameter(decl) || ts.isPropertyDeclaration(decl) || ts.isVariableDeclaration(decl)) {
       if (decl.type && ts.isTypeReferenceNode(decl.type)) {
@@ -217,6 +231,11 @@ export class Symbols implements SymbolResolver {
       const cls = this.declaredClass(c.expression);
       decl = cls?.members.find((m) => m.name && ts.isIdentifier(m.name) && m.name.text === c.name.text);
     }
+    return this.functionOf(decl);
+  }
+
+  /** Function-like node behind a project declaration (function, method, or a variable / property holding one). */
+  functionOf(decl: ts.Declaration | undefined): ts.SignatureDeclaration | undefined {
     if (!decl || !this.isProjectNode(decl)) return undefined;
     if (isFunctionLike(decl)) return decl;
     if ((ts.isVariableDeclaration(decl) || ts.isPropertyDeclaration(decl) || ts.isPropertyAssignment(decl)) && decl.initializer) {

@@ -1,6 +1,7 @@
 import type * as ts from 'typescript';
 import type { AnalysisContext } from '@ngbastion/plugin-api';
 import { memberName, receiverOf, strip } from './common.js';
+import { exportOf } from './packages.js';
 
 /** `child_process` → also `node:child_process`. */
 export function nodeModules(...names: string[]): string[] {
@@ -39,6 +40,9 @@ export function moduleCall(ctx: AnalysisContext, call: ts.CallExpression | ts.Ne
   if (!name) return undefined;
   const info = ctx.symbols.callee(call);
   if (info?.declaration) return undefined;
+  // The import decides: with typings installed, the type of a default import (`import fs from 'fs'`) has another name.
+  const imported = exportOf(ctx, call.expression);
+  if (imported && modules.includes(imported.module) && names.includes(imported.name)) return imported.name;
   let fn = info?.name ?? name;
   if (!names.includes(fn) && t.isIdentifier(callee)) {
     // const { exec: run } = require('child_process')

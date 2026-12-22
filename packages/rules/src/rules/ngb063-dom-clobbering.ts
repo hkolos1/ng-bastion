@@ -156,6 +156,7 @@ script.src = cfg.cdn + '/widget.js';`,
       ],
     },
   },
+  wholeProgram: true,
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     let assigned: Set<string> | undefined;

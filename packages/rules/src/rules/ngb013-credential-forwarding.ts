@@ -96,7 +96,7 @@ export const ngb013 = defineRule({
         '`req.clone({ setHeaders: { Authorization: … } })`, `req.clone({ headers: req.headers.set("Authorization", …) })`, sensitive headers such as `X-Api-Key`, `X-Auth-Token`, `Cookie`, or names classified as credentials',
         '`req.clone({ withCredentials: true })` (reported with medium severity)',
         'Recognized destination checks (if / early return / ternary, including `const isApi = …` variables): `req.url.startsWith(environment.apiUrl)` or a constant `https://host/`, relative URLs (`startsWith("/")` and not `//`), `new URL(req.url).origin === …`, allowlists (`ALLOWED.some(u => req.url.startsWith(u))`, `.includes(new URL(req.url).origin)`)',
-        'Weak checks (`req.url.includes("api")`, `startsWith("http")`, unanchored regexes) lower the confidence to medium; unknown project validators lower it to low',
+        'Weak checks (`req.url.includes("api")`, `startsWith("http")`, unanchored regexes) lower the confidence to medium; so do allowlisted prefixes without a trailing slash. Project validators earn what their body proves; those that are not fully understood lower it to low',
       ],
       limitations: [
         'Checks performed outside the interceptor (e.g. a separate HttpClient instance via `HttpBackend`) are not seen; such interceptors may still be reported.',
@@ -140,7 +140,7 @@ export const ngb013 = defineRule({
       for (const clone of clones) {
         const what = forwarded(ctx, clone);
         if (!what.length) continue;
-        const v = urlValidation(ctx, clone, new Set([reqName]));
+        const v = urlValidation(ctx, clone, { param: req, member: 'url' });
         if (v.host === 'strong') continue;
         const severity: Severity = what.some((w) => w.severity === 'high') ? 'high' : 'medium';
         const items = what.map((w) => w.what).join(', ');

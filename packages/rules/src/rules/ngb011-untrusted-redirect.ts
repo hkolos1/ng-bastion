@@ -1,7 +1,7 @@
 import type * as ts from 'typescript';
 import { defineRule, minConfidence, type AnalysisContext, type RuleFinding } from '@ngbastion/plugin-api';
-import { constantPrefix, flowEvidence, hasFixedOrigin, is, isGlobalCall, memberName, receiverOf, sinkStep, strip } from '../shared/common.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { constantPrefix, flowEvidence, isOwnRoute, hasFixedOrigin, is, isGlobalCall, memberName, receiverOf, sinkStep, strip } from '../shared/common.js';
+import { urlValidation } from '../shared/url-guards.js';
 
 export interface NavigationSink {
   node: ts.Node;
@@ -60,17 +60,20 @@ export const ngb011 = defineRule({
       patterns: [
         '`window.location.href = v`, `location = v`, `document.location = v`, `location.assign(v)`, `location.replace(v)`, `window.open(v)`',
         'Redirect helpers: `function go(url) { location.href = url }` traced back to its callers',
-        'Recognized host validation guarding the sink (if / early return / ternary / &&): same-origin comparison (`new URL(u, location.origin).origin === location.origin`), host or origin allowlists (`ALLOWED.includes(new URL(u).hostname)`, `.has()`), relative paths (`u.startsWith("/") && !u.startsWith("//")`), prefix checks against a constant `https://host/` or a configured API URL, anchored origin regexes',
+        'Recognized host validation guarding the sink (if / early return / ternary / &&): same-origin comparison (`new URL(u, location.origin).origin === location.origin`), exact, host or origin allowlists (`ALLOWED.includes(u)`, `ALLOWED.includes(new URL(u).hostname)`, `.has()`, `indexOf(…) !== -1`, `Object.hasOwn(MAP, u)`, `switch` / `===` chains against constants), relative paths (`u.startsWith("/") && !u.startsWith("//")`), prefix checks against a constant `https://host/` or a configured API URL, anchored origin regexes with escaped dots',
+        'Project validators, type predicates, `asserts` helpers and helpers returning a validated URL or null are evaluated (also across files): they earn what their body proves about the argument, and nothing when it can succeed without a check',
         'A constant prefix pinning the destination (`"/account/" + id`, `` `https://example.com/${path}` ``) is not reported',
       ],
       limitations: [
-        'Only guards inside the function containing the sink are considered; validation performed by a caller of a redirect helper is not seen.',
-        'Validation inside a project function used as a guard (`if (isSafeUrl(u))`) is not analyzed; the finding is kept with low confidence.',
+        'Only guards inside the function containing the sink (or a value it computes) are considered; validation performed by a caller of a redirect helper is not seen.',
+        'A check counts only for the value that is used: a reassignment, or for fields an `await` or project call, between check and use invalidates it.',
+        'Validators that call libraries, keep state or nest more than three calls are not fully understood; the finding is kept with low confidence. So are allowlists whose origin is unknown or that are loaded over HTTP.',
         '`u.startsWith("/") && !u.startsWith("//")` is accepted as a relative-path check; browsers also treat `/\\evil.example` as protocol-relative, so also reject backslashes.',
       ],
       falsePositives: [
         'Destinations already validated by a server-side allowlist before reaching the client.',
-        'Weak checks such as `url.includes("example.com")` lower the confidence but are still reported because they are bypassable (`https://evil.example/?example.com`).',
+        '`location.href = this.router.url` is not reported: Angular always serializes it as a path on the current origin. A copy kept in a property is still reported.',
+        'Weak checks such as `url.includes("example.com")` on a string, `startsWith("https://example.com")` without a trailing slash, or patterns with unescaped dots lower the confidence but are still reported because they are bypassable (`https://evil.example/?example.com`, `https://example.com.evil.example`).',
       ],
       remediation:
         'Accept only relative paths or compare the parsed origin with an explicit allowlist before navigating. For in-app navigation, use `router.navigateByUrl()` with a path.',
@@ -89,11 +92,11 @@ if (target.origin === location.origin) {
   analyze(ctx) {
     const findings: RuleFinding[] = [];
     for (const sink of navigationSinks(ctx)) {
-      if (pinnedDestination(constantPrefix(ctx, sink.value))) continue;
+      if (pinnedDestination(constantPrefix(ctx, sink.value)) || isOwnRoute(ctx, sink.value)) continue;
       const result = ctx.taint.trace(sink.value, { context: 'url' });
       const flow = result.flows[0];
       if (!flow) continue;
-      const v = urlValidation(ctx, sink.node, valueNames(ctx, sink.value, result.names));
+      const v = urlValidation(ctx, sink.node, sink.value);
       if (v.host === 'strong') continue;
       const confidence = v.host === 'custom' ? 'low' : v.host === 'weak' ? minConfidence(flow.confidence, 'medium') : flow.confidence;
       findings.push({

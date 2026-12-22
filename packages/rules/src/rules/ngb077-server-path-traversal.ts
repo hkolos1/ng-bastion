@@ -64,6 +64,7 @@ export const ngb077 = defineRule({
         'Recognized mitigation: `path.basename()` / `sanitize-filename` on the value, numeric conversion, and a dominating containment or traversal check (`resolved.startsWith(baseDir)`, `path.relative()`, `.includes("..")`, an anchored regex `.test()`)',
       ],
       limitations: [
+        'A path part limited to a constant list (`[\'jpg\', \'png\'].includes(ext) ? ext : \'jpg\'`) is not reported; every other request-controlled part of the path still needs its own check.',
         'Only request data is considered (not file names from databases or other services).',
         'Containment checks are recognized by shape; a check that is present but wrong (e.g. `startsWith(base)` without a trailing separator) is accepted.',
         'Static file middleware (`express.static`) is not analyzed — it confines paths itself.',
@@ -88,7 +89,7 @@ export const ngb077 = defineRule({
     const check = (call: ts.CallExpression, value: ts.Expression | undefined, what: string, impact: string) => {
       if (!value) return false;
       let tv;
-      for (const operand of pathOperands(ctx, value)) if ((tv = taintedFlow(ctx, operand, { kinds: REQUEST_KINDS, sanitizers: SANITIZERS }))) break;
+      for (const operand of pathOperands(ctx, value)) if ((tv = taintedFlow(ctx, operand, { kinds: REQUEST_KINDS, sanitizers: SANITIZERS, sink: call }))) break;
       if (!tv || guarded(ctx, call)) return false;
       findings.push(flowFinding(ctx, call, tv, what, `Request data (${tv.flow.source.description}) chooses the file path of ${what}; '../' sequences or absolute paths ${impact}.`));
       return true;

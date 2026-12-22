@@ -1,6 +1,7 @@
 import type * as ts from 'typescript';
 import type { AnalysisContext, RuleFinding, Severity, SinkContext, SourceKind, TaintFlow, TaintResult } from '@ngbastion/plugin-api';
 import { flowEvidence, relative, sinkStep } from './common.js';
+import { exactlyAllowed } from './url-guards.js';
 
 export interface TaintedValue {
   flow: TaintFlow;
@@ -9,18 +10,20 @@ export interface TaintedValue {
 
 /**
  * First traced flow into `expr` that does not pass through a call matching `sanitizers`
- * (checked against the descriptions of the observed trace steps, e.g. `through unmodeled call basename()`).
+ * (checked against the descriptions of the observed trace steps, e.g. `through unmodeled call basename()`)
+ * and is not limited to a constant allowlist. Pass `sink` when `expr` is not written inside the sink itself.
  */
 export function taintedFlow(
   ctx: AnalysisContext,
   expr: ts.Expression,
-  opts: { context?: SinkContext; kinds?: readonly SourceKind[]; sanitizers?: RegExp; skip?: (flow: TaintFlow) => boolean } = {},
+  opts: { context?: SinkContext; kinds?: readonly SourceKind[]; sanitizers?: RegExp; skip?: (flow: TaintFlow) => boolean; sink?: ts.Node } = {},
 ): TaintedValue | undefined {
   const result = ctx.taint.trace(expr, { context: opts.context ?? 'generic' });
-  const flow = result.flows.find((f) => (!opts.kinds || opts.kinds.includes(f.source.kind))
+  const relevant = (f: TaintFlow) => (!opts.kinds || opts.kinds.includes(f.source.kind))
     && !(opts.sanitizers && f.steps.some((s) => opts.sanitizers!.test(s.description)))
-    && !opts.skip?.(f));
-  return flow ? { flow, result } : undefined;
+    && !opts.skip?.(f);
+  const flow = result.flows.find(relevant);
+  return flow && !exactlyAllowed(ctx, opts.sink ?? expr, expr, { context: opts.context ?? 'generic', relevant }) ? { flow, result } : undefined;
 }
 
 /** Sources a remote client controls in server code (request query / params / body / cookies / headers). */
