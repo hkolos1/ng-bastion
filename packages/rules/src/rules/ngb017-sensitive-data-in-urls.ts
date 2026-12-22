@@ -86,6 +86,69 @@ function propertyOf(ctx: AnalysisContext, obj: ts.Expression | undefined, name: 
   return undefined;
 }
 
+const BUILDER_METHODS = new Set(['set', 'append', 'delete', 'sort', 'toString']);
+
+/**
+ * Whether a parameter builder (`new HttpParams().set(…)`, `body.set(…)`) ends up only in request bodies
+ * (`http.post(url, params)`, `fetch(url, { body: params })`). Every use of a variable holding it must
+ * qualify; anything else (another call, a return, a field) keeps the finding.
+ */
+function onlyRequestBody(ctx: AnalysisContext, start: ts.Expression): boolean {
+  const t = ctx.ts;
+  const seen = new Set<ts.Node>();
+  /** `body`: reaches a body; `neutral`: only builds the parameters; `other`: may reach a URL. */
+  const use = (from: ts.Node): 'body' | 'neutral' | 'other' => {
+    let n = from;
+    for (let p = n.parent; p; n = p, p = p.parent) {
+      if (t.isParenthesizedExpression(p) || t.isAsExpression(p) || t.isNonNullExpression(p) || t.isSatisfiesExpression(p)) continue;
+      if (t.isPropertyAccessExpression(p) && p.expression === n && BUILDER_METHODS.has(p.name.text) && t.isCallExpression(p.parent) && p.parent.expression === p) continue;
+      if (t.isCallExpression(p) && p.expression === n) continue;
+      if (t.isExpressionStatement(p)) return 'neutral';
+      if (t.isVariableDeclaration(p) && p.initializer === n && t.isIdentifier(p.name)) return variable(p);
+      if (t.isBinaryExpression(p) && p.operatorToken.kind === t.SyntaxKind.EqualsToken && t.isIdentifier(p.left)) {
+        if (p.left === n) return 'neutral';
+        const d = ctx.symbols.declarationOf(p.left);
+        return d && t.isVariableDeclaration(d) && t.isExpressionStatement(p.parent) ? variable(d) : 'other';
+      }
+      if (t.isCallExpression(p)) {
+        const recv = receiverOf(ctx, strip(ctx, p.expression));
+        return recv && p.arguments[1] === n && ['post', 'put', 'patch'].includes(memberName(ctx, p.expression) ?? '') && is(ctx.symbols.typeOrigin(recv), HTTP, 'HttpClient') ? 'body' : 'other';
+      }
+      const property = (t.isPropertyAssignment(p) && p.initializer === n) || t.isShorthandPropertyAssignment(p);
+      if (property && (p as ts.PropertyAssignment).name.getText() === 'body' && t.isCallExpression(p.parent.parent)) {
+        const info = ctx.symbols.callee(p.parent.parent);
+        const ok = !info?.declaration && ((info?.name === 'fetch' && p.parent.parent.arguments[1] === p.parent) || (info?.name === 'request' && is(info.receiver, HTTP, 'HttpClient')));
+        return ok ? 'body' : 'other';
+      }
+      return 'other';
+    }
+    return 'other';
+  };
+  const variable = (d: ts.VariableDeclaration): 'body' | 'neutral' | 'other' => {
+    if (seen.has(d)) return 'neutral';
+    seen.add(d);
+    const scope = ctx.flow.enclosingFunction(d);
+    if (!scope || !t.isIdentifier(d.name)) return 'other';
+    const name = d.name;
+    const uses: string[] = [];
+    const visit = (n: ts.Node): void => {
+      if (t.isIdentifier(n) && n !== name && n.text === name.text && ctx.symbols.declarationOf(n) === d) uses.push(use(n));
+      t.forEachChild(n, visit);
+    };
+    visit(scope);
+    return uses.includes('other') ? 'other' : uses.includes('body') ? 'body' : 'neutral';
+  };
+  const root = (e: ts.Expression): ts.Expression => {
+    const x = strip(ctx, e);
+    const recv = t.isCallExpression(x) ? receiverOf(ctx, strip(ctx, x.expression)) : undefined;
+    return recv ? root(recv) : x;
+  };
+  const r = root(start);
+  if (!t.isIdentifier(r)) return use(r) === 'body';
+  const d = ctx.symbols.declarationOf(r);
+  return !!d && t.isVariableDeclaration(d) && variable(d) === 'body';
+}
+
 export const ngb017 = defineRule({
   meta: {
     id: 'NGB017',
@@ -103,6 +166,7 @@ export const ngb017 = defineRule({
         '`HttpClient.get/post/put/patch/delete/request(url, …, { params: { … } })`, `fetch(url)`',
         '`new HttpParams().set/append(name, value)`, `new HttpParams({ fromObject: { … } })`, `URLSearchParams.set/append`, `new URLSearchParams({ … })`, `url.searchParams.set(…)`',
         '`router.navigate(commands, { queryParams: { … } })`, `router.navigateByUrl(url)`, `window.open(url)`, `location.assign/replace(url)`, `location.href = url`',
+        'Not reported: parameter objects whose every use in the function is a request body (`http.post(url, params)`, `fetch(url, { body: params })`)',
         'URL variables are followed through up to two `const`/`let` initializers',
       ],
       limitations: [
@@ -167,6 +231,7 @@ export const ngb017 = defineRule({
         const optIdx = HTTP_OPTIONS_INDEX[name]!;
         if (optIdx >= 0) check(call, `HttpClient.${name}() params`, objectParts(ctx, propertyOf(ctx, call.arguments[optIdx], 'params'), 'query parameter'));
       } else if (recv && (is(ro, HTTP, 'HttpParams') || is(ro, 'dom', 'URLSearchParams')) && (name === 'set' || name === 'append') && call.arguments[1]) {
+        if (onlyRequestBody(ctx, call)) continue;
         const param = ctx.symbols.constantString(call.arguments[0]!);
         check(call, `${ro!.name}.${name}()`, [{ value: call.arguments[1], ...(param ? { param } : {}), where: `query parameter '${param ?? '?'}'` }]);
       } else if (recv && is(ro, '@angular/router', 'Router')) {
@@ -189,6 +254,7 @@ export const ngb017 = defineRule({
     for (const n of ctx.index.newExpressions) {
       const o = ctx.symbols.typeOrigin(n);
       const arg = n.arguments?.[0];
+      if ((is(o, 'dom', 'URLSearchParams') || is(o, HTTP, 'HttpParams')) && onlyRequestBody(ctx, n)) continue;
       if (is(o, 'dom', 'URLSearchParams')) check(n, 'new URLSearchParams()', objectParts(ctx, arg, 'query parameter'));
       if (is(o, HTTP, 'HttpParams')) check(n, 'new HttpParams()', objectParts(ctx, propertyOf(ctx, arg, 'fromObject'), 'query parameter'));
     }
