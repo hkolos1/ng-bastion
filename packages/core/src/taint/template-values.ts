@@ -35,7 +35,7 @@ import { originIs } from '../symbols.js';
 import { nodeAttributes, type ScopeVar, type TemplateCall, type TemplateNode, type TemplateUserInput, type TemplateValue, type UserInputBinding } from '../templates.js';
 import { nameOf } from '../util.js';
 import type { TaintEngine } from './engine.js';
-import { EMPTY_ENV, type Mode, type Path } from './model.js';
+import { EMPTY_ENV, anyElement, inside, select, selectedIndex, whole, type Mode, type Path } from './model.js';
 import { FORM_TYPES, FORMS, ROUTE_CONTAINERS, ROUTER, type SourceMatch } from './sources.js';
 import type { TemplateIndex } from './template-index.js';
 
@@ -51,6 +51,9 @@ const RECEIVER_METHODS = new Set([
   'trim', 'trimStart', 'trimEnd', 'toLowerCase', 'toUpperCase', 'slice', 'substring', 'substr', 'replace', 'replaceAll', 'concat', 'padStart',
   'padEnd', 'normalize', 'at', 'charAt', 'split', 'repeat', 'toString', 'valueOf', 'join', 'flat', 'filter', 'reverse', 'get', 'getAll', 'values',
 ]);
+
+/** Of these, the ones that keep the elements of an array. */
+const ARRAY_METHODS = new Set(['slice', 'concat', 'filter', 'reverse']);
 
 /** Strips syntax that does not change a value, including `$any(x)`. */
 function unwrap(ast: AST): AST {
@@ -327,30 +330,36 @@ export class TemplateValues {
     if (a instanceof Interpolation) {
       const text = a.strings.join('');
       if (text) engine.constant(text);
-      return each(a.expressions, engine.extend(path, 'transform', loc, 'interpolated in a template'));
+      return each(a.expressions, whole(engine.extend(path, 'transform', loc, 'interpolated in a template')));
     }
     if (a instanceof TemplateLiteral) {
       engine.constant(a.elements.map((e) => e.text).join(''));
-      return each(a.expressions, engine.extend(path, 'transform', loc, 'interpolated into a template literal'));
+      return each(a.expressions, whole(engine.extend(path, 'transform', loc, 'interpolated into a template literal')));
     }
     if (a instanceof LiteralArray) {
-      if (!a.expressions.length) engine.constant();
-      return each(a.expressions, engine.approx(path, 'array element (element-insensitive)'));
+      const index = selectedIndex(path);
+      if (!a.expressions.length) return engine.constant();
+      if (index === undefined || a.expressions.some((x) => x instanceof SpreadElement)) return each(a.expressions, engine.approx(inside(path), 'array element (element-insensitive)'));
+      return a.expressions[index] ? each([a.expressions[index]], inside(path)) : engine.constant();
     }
     if (a instanceof LiteralMap) {
-      if (!a.values.length) engine.constant();
+      const key = path.sel[0] === '*' ? undefined : path.sel[0];
+      let any = false;
       a.values.forEach((ast, i) => {
-        const key = a.keys[i];
-        const name = key?.kind === 'property' ? key.key : undefined;
-        this.visit({ ast, scope }, engine.extend(path, 'property', this.locate({ ast, scope }), `stored in object property '${name ?? '…'}'`, name), mode);
+        const k = a.keys[i];
+        const name = k?.kind === 'property' ? k.key : undefined;
+        if (key !== undefined && name !== undefined && name !== key) return;
+        any = true;
+        this.visit({ ast, scope }, engine.extend(name === undefined ? path : inside(path), 'property', this.locate({ ast, scope }), `stored in object property '${name ?? '…'}'`, name), mode);
       });
+      if (!any) engine.constant();
       return;
     }
     if (a instanceof SpreadElement) return each([a.expression], path);
     if (a instanceof Unary || a instanceof PrefixNot || a instanceof TypeofExpression || a instanceof VoidExpression || a instanceof EmptyExpr
       || a instanceof RegularExpressionLiteral) return engine.constant();
     if (a instanceof Binary) {
-      if (a.operation === '+') return each([a.left, a.right], engine.extend(path, 'transform', loc, 'string concatenation'));
+      if (a.operation === '+') return each([a.left, a.right], whole(engine.extend(path, 'transform', loc, 'string concatenation')));
       return Binary.isAssignmentOperation(a.operation) ? each([a.right], path) : engine.constant();
     }
     engine.unsupported(`template expression ${a.constructor.name}`, loc);
@@ -363,7 +372,7 @@ export class TemplateValues {
       case 'value': return this.visit(v.value, p, mode);
       case 'element':
         if (mode === 'emitted') return engine.unsupported('observable collection element in a template', loc);
-        return this.visit(v.value, engine.approx(p, 'collection element (element-insensitive)'), mode);
+        return this.visit(v.value, select(engine.approx(p, 'collection element (element-insensitive)'), '*'), mode);
       case 'constant': return engine.constant();
       case 'event': return this.visitOutput(v.node, v.event, loc, path);
       case 'outlet': return this.visitOutletContext(v, name, loc, p, mode);
@@ -398,7 +407,7 @@ export class TemplateValues {
         const at = context.keys.findIndex((k) => k.kind === 'property' && k.key === v.key);
         if (at < 0) this.engine.constant();
         else this.visit({ ast: context.values[at]!, scope: node.scope }, path, mode);
-      } else this.visit({ ast: context, scope: node.scope }, this.engine.approx(path, 'template context object (field-insensitive)'), mode);
+      } else this.visit({ ast: context, scope: node.scope }, select(path, v.key), mode);
     }
     if (!found) this.engine.unresolved(`template variable '${name}' is supplied by the code that renders the template`, loc);
   }
@@ -411,7 +420,7 @@ export class TemplateValues {
     if (variable) return this.visitVariable(variable, name!, loc, path, mode);
     if (name === 'length') return engine.constant();
     if (name) engine.addName(name);
-    const container = () => this.visit({ ast: a.receiver, scope }, engine.extend(path, 'property', loc, `property '${name ?? '[computed]'}'`, name), mode);
+    const container = () => this.visit({ ast: a.receiver, scope }, select(engine.extend(path, 'property', loc, `property '${name ?? '[computed]'}'`, name), name ?? '*'), mode);
 
     const sym = this.memberSymbol(a, scope);
     const decl = sym?.valueDeclaration ?? sym?.declarations?.[0];
@@ -426,9 +435,10 @@ export class TemplateValues {
     container();
   }
 
-  private visitCall(a: Call | SafeCall, v: TemplateValue, loc: SourceLocation, path: Path, mode: Mode): void {
+  private visitCall(a: Call | SafeCall, v: TemplateValue, loc: SourceLocation, selected: Path, mode: Mode): void {
     const { engine, symbols } = this;
     const { scope } = v;
+    const path = whole(selected);
     const callee = unwrap(a.receiver);
     if (!isRead(callee) || this.variable(callee, scope)) return engine.unsupported('call of a computed function in a template', loc);
     const name = readName(callee) ?? '?';
@@ -436,7 +446,7 @@ export class TemplateValues {
     const decl = sym?.valueDeclaration;
     if (sym && !a.args.length) {
       const signal = engine.signalOf(sym);
-      if (signal) return mode === 'value' ? engine.visitSignalOf(signal, loc, path) : engine.unsupported('observable held in a signal', loc);
+      if (signal) return mode === 'value' ? engine.visitSignalOf(signal, loc, selected) : engine.unsupported('observable held in a signal', loc);
     }
     const args = a.args.map((ast) => ({ ast, scope }));
     const fn = symbols.functionOf(decl);
@@ -444,7 +454,7 @@ export class TemplateValues {
       engine.addName(name);
       const trusted = engine.trustedSanitizer(fn);
       if (trusted) return engine.sanitizedBy(trusted, loc);
-      return engine.visitReturns(fn, args.map((x) => [x]), EMPTY_ENV, engine.extend(path, 'return', loc, `returned from ${name}()`, name), mode);
+      return engine.visitReturns(fn, args.map((x) => [x]), EMPTY_ENV, engine.extend(selected, 'return', loc, `returned from ${name}()`, name), mode);
     }
     if (isOwnMember(callee) || (decl && symbols.isProjectNode(decl)) || mode === 'emitted') return engine.unresolved(`return value of ${name}() in a template`, loc);
     if (name.startsWith('bypassSecurityTrust') && args[0]) {
@@ -454,7 +464,7 @@ export class TemplateValues {
     const receiver = { ast: callee.receiver, scope };
     if (RECEIVER_METHODS.has(name)) {
       const p = engine.extend(path, 'transform', loc, `transformed by .${name}()`);
-      this.visit(receiver, p, mode);
+      this.visit(receiver, ARRAY_METHODS.has(name) ? anyElement({ ...p, sel: selected.sel }) : p, mode);
       const added = name === 'concat' ? args : name.startsWith('replace') ? args.slice(1) : [];
       for (const x of added) this.visit(x, p, mode);
       return;
@@ -481,13 +491,13 @@ export class TemplateValues {
       const promise = this.typeOf(a.exp, scope)?.getSymbol()?.name === 'Promise';
       return this.visit(input, engine.extend(path, 'reactive', loc, 'unwrapped by the async pipe'), promise ? 'value' : 'emitted');
     }
-    if (TEXT_PIPES.has(a.name)) return this.visit(input, engine.extend(path, 'transform', loc, `transformed by pipe '${a.name}'`), mode);
+    if (TEXT_PIPES.has(a.name)) return this.visit(input, engine.extend(a.name === 'slice' ? anyElement(path) : whole(path), 'transform', loc, `transformed by pipe '${a.name}'`), mode);
     if (FORMAT_PIPES.has(a.name)) {
       if (!args.length) engine.constant();
-      for (const x of args) this.visit(x, engine.extend(path, 'transform', loc, `argument of pipe '${a.name}'`), mode);
+      for (const x of args) this.visit(x, engine.extend(whole(path), 'transform', loc, `argument of pipe '${a.name}'`), mode);
       return;
     }
-    const p = engine.approx(engine.extend(path, 'transform', loc, `through unmodeled pipe '${a.name}'`), `unmodeled pipe '${a.name}'`);
+    const p = engine.approx(engine.extend(whole(path), 'transform', loc, `through unmodeled pipe '${a.name}'`), `unmodeled pipe '${a.name}'`);
     for (const x of [input, ...args]) this.visit(x, p, mode);
   }
 }

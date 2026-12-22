@@ -18,7 +18,10 @@ import type { Flow } from '../flow.js';
 import { originIs, type Symbols } from '../symbols.js';
 import type { TemplateModel, TemplateUserInput } from '../templates.js';
 import { locationOf, memberName, memberObject, nameOf, returnExpressions, shortText, skipOuter } from '../util.js';
-import { EMPTY_ENV, Env, isTemplateValue, refLocation, type Arg, type Mode, type Path, type Ref } from './model.js';
+import {
+  EMPTY_ENV, Env, anyElement, inside, isTemplateValue, refLocation, select, selectedIndex, whole,
+  type Arg, type Binding, type Mode, type Path, type Ref,
+} from './model.js';
 import { matchMemberSource, matchObservableSource, matchSource, type SourceMatch } from './sources.js';
 import { TemplateIndex } from './template-index.js';
 import { TemplateValues } from './template-values.js';
@@ -46,6 +49,14 @@ const PASSTHROUGH_OPERATORS = new Set([
 ]);
 const MAP_OPERATORS = new Set(['map']);
 const FLATTEN_OPERATORS = new Set(['switchMap', 'mergeMap', 'concatMap', 'exhaustMap', 'flatMap']);
+/** `(accumulator, value) => next` operators. */
+const ACCUMULATORS = new Set(['scan', 'reduce', 'mergeScan', 'switchScan']);
+/** Emit the source's values and the values of their arguments. */
+const MERGE_OPERATORS = new Set(['mergeWith', 'concatWith', 'raceWith']);
+/** Emit `[source, ...arguments]`. */
+const TUPLE_OPERATORS = new Set(['withLatestFrom', 'combineLatestWith', 'zipWith']);
+/** Emit arrays of source values. */
+const COLLECT_OPERATORS = new Set(['toArray', 'bufferTime', 'bufferCount', 'buffer', 'bufferToggle', 'bufferWhen']);
 const COMBINATORS = new Set(['combineLatest', 'forkJoin', 'zip', 'merge', 'concat', 'race']);
 const VALUE_ADDING_OPERATORS = new Set(['startWith', 'defaultIfEmpty', 'endWith']);
 const STRING_METHODS = new Set([
@@ -54,6 +65,8 @@ const STRING_METHODS = new Set([
   'repeat', 'toString', 'valueOf', 'toWellFormed',
 ]);
 const ARRAY_PASSTHROUGH = new Set(['join', 'slice', 'concat', 'flat', 'filter', 'reverse', 'sort', 'toSorted', 'toReversed', 'at', 'find', 'findLast', 'pop', 'shift', 'values']);
+/** Methods of `ARRAY_PASSTHROUGH` that return one element. */
+const ARRAY_ELEMENT = new Set(['at', 'find', 'findLast', 'pop', 'shift']);
 const RECEIVER_PASSTHROUGH: Record<string, Set<string>> = {
   URLSearchParams: new Set(['get', 'getAll', 'toString']),
   URL: new Set(['toString', 'toJSON']),
@@ -122,7 +135,7 @@ export class TaintEngine implements TaintAnalyzer {
       names: new Set(), explored: new Set(), visited: 0, truncated: false,
     };
     const file = expression.getSourceFile().fileName;
-    this.visit(expression, EMPTY_ENV, { depth: 0, hops: 0, file });
+    this.visit(expression, EMPTY_ENV, { sel: [], depth: 0, hops: 0, file });
     const s = this.state;
     if (s.truncated) this.stats.truncated++;
     const result: TaintResult = {
@@ -146,7 +159,7 @@ export class TaintEngine implements TaintAnalyzer {
     const location = refLocation(at);
     const { file } = location;
     const step: TraceStep = { kind, location, description, ...(symbol ? { symbol } : {}) };
-    return { step, parent: path, depth: path.depth + 1, hops: path.hops + (file !== path.file ? 1 : 0), file };
+    return { step, parent: path, sel: path.sel, depth: path.depth + 1, hops: path.hops + (file !== path.file ? 1 : 0), file };
   }
 
   approx(path: Path, reason: string): Path {
@@ -210,6 +223,7 @@ export class TaintEngine implements TaintAnalyzer {
 
   budget(path: Path, key: string): boolean {
     const s = this.state;
+    if (path.sel.length) key += `:${path.sel.join('.')}`;
     if (s.explored.has(key)) return false;
     s.explored.add(key);
     if (++s.visited > this.limits.maxVisitedNodes || path.depth > this.limits.maxDepth || path.hops > this.limits.maxFileHops) {
@@ -254,7 +268,7 @@ export class TaintEngine implements TaintAnalyzer {
     }
     if (ts.isTemplateExpression(e)) {
       this.constant(e.head.text);
-      const p = this.extend(path, 'transform', e, 'interpolated into a template literal');
+      const p = whole(this.extend(path, 'transform', e, 'interpolated into a template literal'));
       for (const span of e.templateSpans) this.visit(span.expression, env, p);
       return;
     }
@@ -269,31 +283,48 @@ export class TaintEngine implements TaintAnalyzer {
     if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return this.visitMember(e, env, path, 'value');
     if (ts.isCallExpression(e)) return this.visitCall(e, env, path);
     if (ts.isNewExpression(e)) return this.visitNew(e, env, path);
-    if (ts.isArrayLiteralExpression(e)) {
-      const p = this.approx(path, 'array element (element-insensitive)');
-      for (const el of e.elements) this.visit(ts.isSpreadElement(el) ? el.expression : el, env, p);
-      if (!e.elements.length) this.constant();
-      return;
-    }
+    if (ts.isArrayLiteralExpression(e)) return this.visitArrayLiteral(e, env, path);
     if (ts.isObjectLiteralExpression(e)) return this.visitObjectLiteral(e, env, path);
     if (ts.isTaggedTemplateExpression(e)) return this.unsupported('tagged template', e);
     this.unsupported(`expression kind ${ts.SyntaxKind[e.kind]}`, e);
   }
 
+  private visitArrayLiteral(e: ts.ArrayLiteralExpression, env: Env, path: Path) {
+    const index = selectedIndex(path);
+    if (index !== undefined && !e.elements.slice(0, index + 1).some(ts.isSpreadElement)) {
+      const el = e.elements[index];
+      return el ? this.visit(el, env, inside(path)) : this.constant();
+    }
+    const p = this.approx(path, 'array element (element-insensitive)');
+    for (const el of e.elements) {
+      if (ts.isSpreadElement(el)) this.visit(el.expression, env, anyElement(p));
+      else this.visit(el, env, inside(p));
+    }
+    if (!e.elements.length) this.constant();
+  }
+
   private visitObjectLiteral(e: ts.ObjectLiteralExpression, env: Env, path: Path) {
+    const key = path.sel[0] === '*' ? undefined : path.sel[0];
+    const p = inside(path);
     let any = false;
-    for (const p of e.properties) {
-      const name = nameOf(p);
-      if (ts.isPropertyAssignment(p)) {
+    // Later properties win, so a selected property hides everything before it.
+    for (const m of [...e.properties].reverse()) {
+      const name = nameOf(m);
+      if (ts.isSpreadAssignment(m)) {
         any = true;
-        this.visit(p.initializer, env, this.extend(path, 'property', p, `stored in object property '${name ?? '?'}'`, name));
-      } else if (ts.isShorthandPropertyAssignment(p)) {
-        any = true;
-        this.visit(p.name, env, this.extend(path, 'property', p, `stored in object property '${p.name.text}'`, p.name.text));
-      } else if (ts.isSpreadAssignment(p)) {
-        any = true;
-        this.visit(p.expression, env, this.approx(path, 'object spread'));
+        this.visit(m.expression, env, key === undefined ? this.approx(path, 'object spread') : path);
+        continue;
       }
+      if (key !== undefined && name !== undefined && name !== key) continue;
+      any = true;
+      if (ts.isPropertyAssignment(m)) {
+        this.visit(m.initializer, env, this.extend(p, 'property', m, `stored in object property '${name ?? '?'}'`, name));
+      } else if (ts.isShorthandPropertyAssignment(m)) {
+        this.visit(m.name, env, this.extend(p, 'property', m, `stored in object property '${m.name.text}'`, m.name.text));
+      } else if (ts.isGetAccessorDeclaration(m)) {
+        for (const x of returnExpressions(m)) this.visit(x, env, this.extend(p, 'return', x, `returned from getter '${name ?? '?'}'`));
+      } else this.constant(); // a method
+      if (key !== undefined && name === key) return;
     }
     if (!any) this.constant();
   }
@@ -301,7 +332,7 @@ export class TaintEngine implements TaintAnalyzer {
   private visitBinary(e: ts.BinaryExpression, env: Env, path: Path) {
     const k = e.operatorToken.kind;
     if (k === ts.SyntaxKind.PlusToken) {
-      const p = this.extend(path, 'transform', e, 'string concatenation');
+      const p = whole(this.extend(path, 'transform', e, 'string concatenation'));
       this.visit(e.left, env, p);
       this.visit(e.right, env, p);
     } else if (k === ts.SyntaxKind.QuestionQuestionToken || k === ts.SyntaxKind.BarBarToken) {
@@ -357,7 +388,8 @@ export class TaintEngine implements TaintAnalyzer {
       if (ts.isCatchClause(list)) return this.unresolved('caught exception', decl);
       if (ts.isVariableDeclarationList(list) && (ts.isForOfStatement(list.parent) || ts.isForInStatement(list.parent))) {
         const iter = list.parent.expression;
-        return this.visit(iter, env, this.approx(this.extend(path, 'assignment', decl, `iterated from ${shortText(iter, 40)}`, name), 'collection element (element-insensitive)'));
+        const p = this.approx(this.extend(path, 'assignment', decl, `iterated from ${shortText(iter, 40)}`, name), 'collection element (element-insensitive)');
+        return this.visit(iter, env, ts.isForOfStatement(list.parent) ? select(p, '*') : whole(p));
       }
       let found = false;
       if (decl.initializer) {
@@ -428,35 +460,51 @@ export class TaintEngine implements TaintAnalyzer {
   }
 
   private visitBindingElement(be: ts.BindingElement, env: Env, path: Path, mode: Mode) {
-    const pattern = be.parent;
-    const container = pattern.parent;
-    const prop = be.propertyName && (ts.isIdentifier(be.propertyName) || ts.isStringLiteral(be.propertyName))
-      ? be.propertyName.text
-      : ts.isIdentifier(be.name) ? be.name.text : undefined;
-    const isArray = ts.isArrayBindingPattern(pattern);
-    const p = this.extend(path, 'assignment', be, `destructured${prop && !isArray ? ` property '${prop}'` : ''}`, prop);
-    if (ts.isVariableDeclaration(container) && container.initializer) {
+    // Keys from the destructured value down to this element: `[a, { b: c }]` binds c to ['1', 'b'].
+    const keys: string[] = [];
+    let outer = be;
+    let prop: string | undefined;
+    for (;;) {
+      const pattern: ts.BindingPattern = outer.parent;
+      const isArray = ts.isArrayBindingPattern(pattern);
+      const name = outer.propertyName && (ts.isIdentifier(outer.propertyName) || ts.isStringLiteral(outer.propertyName))
+        ? outer.propertyName.text
+        : !outer.propertyName && ts.isIdentifier(outer.name) ? outer.name.text : undefined;
+      prop = isArray ? undefined : name;
+      if (outer.dotDotDotToken) {
+        if (isArray && path.sel.length) path = anyElement(path); // `[a, ...rest]`: rest[0] is a later element
+      } else keys.unshift(isArray ? String(pattern.elements.indexOf(outer)) : name ?? '*');
+      if (!ts.isBindingElement(pattern.parent)) break;
+      outer = pattern.parent;
+    }
+    const pattern = outer.parent;
+    const container = pattern.parent as ts.VariableDeclaration | ts.ParameterDeclaration;
+    const own = keys[keys.length - 1];
+    const p = this.extend(path, 'assignment', be, `destructured${own && !ts.isArrayBindingPattern(be.parent) ? ` property '${own}'` : ''}`, own);
+    if (be.initializer) this.visitAny(be.initializer, env, p, mode);
+    // In `emitted` mode the selection describes the emissions, not the object holding the observable.
+    const selected = mode === 'value' ? select(p, ...keys) : p;
+    if (ts.isVariableDeclaration(container)) {
+      const list = container.parent;
+      if (ts.isVariableDeclarationList(list) && ts.isForOfStatement(list.parent)) {
+        return this.visit(list.parent.expression, env, select(this.approx(selected, 'collection element (element-insensitive)'), '*'));
+      }
+      if (!container.initializer) return this.unsupported('destructuring without an initializer', be);
       const init = skipOuter(container.initializer);
-      if (!isArray) {
+      if (ts.isObjectBindingPattern(pattern)) {
         const src = matchMemberSource(init, prop, this.symbols);
         if (src) return this.addSource(src, be, p);
-        if (ts.isObjectLiteralExpression(init)) {
+        if (mode === 'emitted' && keys.length === 1 && ts.isObjectLiteralExpression(init)) {
           const member = init.properties.find((m) => nameOf(m) === prop);
           if (member && ts.isPropertyAssignment(member)) return this.visitAny(member.initializer, env, p, mode);
         }
       }
-      return this.visitAny(container.initializer, env, p, mode);
+      return this.visitAny(container.initializer, env, selected, mode);
     }
-    if (ts.isParameter(container)) {
-      if (!isArray) {
-        const o = this.symbols.typeOrigin(pattern as unknown as ts.Expression);
-        if (prop === 'data' && originIs(o, 'dom', 'MessageEvent')) {
-          return this.addSource({ kind: 'message', description: 'MessageEvent.data (destructured)', trust: 'high' }, be, p);
-        }
-      }
-      return this.visitParameter(container, env, p, mode);
+    if (prop === 'data' && originIs(this.symbols.typeOrigin(pattern as unknown as ts.Expression), 'dom', 'MessageEvent')) {
+      return this.addSource({ kind: 'message', description: 'MessageEvent.data (destructured)', trust: 'high' }, be, p);
     }
-    this.unsupported('nested destructuring', be);
+    this.visitParameter(container, env, selected, mode);
   }
 
   private visitMember(e: ts.PropertyAccessExpression | ts.ElementAccessExpression, env: Env, path: Path, mode: Mode) {
@@ -479,23 +527,32 @@ export class TaintEngine implements TaintAnalyzer {
     }
     // Fields of interface / type-literal DTOs carry the taint of their container unless written explicitly.
     if (sym && decl && this.symbols.isProjectNode(decl) && ts.isPropertySignature(decl) && mode === 'value' && !this.index.writesTo(sym).length) {
-      return this.visit(e.expression, env, this.extend(path, 'property', e, `property '${name ?? '?'}'`, name));
+      return this.visit(e.expression, env, select(this.extend(path, 'property', e, `property '${name ?? '?'}'`, name), name ?? '*'));
     }
+    // `state.html` / `pair[1]` where a callback parameter stands for an emission or a store state.
+    const root = mode === 'value' ? this.parameterChain(e, env) : undefined;
+    if (root) return this.visitBound(root.binding, root.param, select(this.extend(path, 'property', e, `property '${name ?? '[computed]'}'`, name), ...root.keys), mode);
     if (sym && decl && this.symbols.isProjectNode(decl)) return this.visitDeclaration(decl, sym, e, env, path, mode);
     if (mode === 'emitted') {
       if (name === 'asObservable') return this.visitEmitted(e.expression, env, path, undefined);
       return this.unresolved(`observable property '${name ?? '?'}' is not modeled`, e);
     }
-    const p = this.extend(path, 'property', e, `property '${name ?? '[computed]'}'`, name);
+    const p = select(this.extend(path, 'property', e, `property '${name ?? '[computed]'}'`, name), name ?? '*');
     if (decl) return this.visit(e.expression, env, p); // property of a library type (URL, Location, …)
-    // Untyped object: try a local object literal first, then fall back to field-insensitive propagation.
-    const obj = skipOuter(e.expression);
-    const objDecl = ts.isIdentifier(obj) ? this.symbols.declarationOf(obj) : undefined;
-    if (name && objDecl && ts.isVariableDeclaration(objDecl) && objDecl.initializer && ts.isObjectLiteralExpression(skipOuter(objDecl.initializer))) {
-      const member = (skipOuter(objDecl.initializer) as ts.ObjectLiteralExpression).properties.find((m) => nameOf(m) === name);
-      if (member && ts.isPropertyAssignment(member)) return this.visit(member.initializer, env, p);
-    }
     this.visit(e.expression, env, p); // container taint flows to its fields
+  }
+
+  /** `param.a.b` where `param` is bound to emissions (not to an argument expression, whose own declarations are more precise). */
+  private parameterChain(e: ts.Expression, env: Env): { param: ts.ParameterDeclaration; binding: Binding; keys: string[] } | undefined {
+    const keys: string[] = [];
+    let x = skipOuter(e);
+    while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) {
+      keys.unshift(memberName(x) ?? '*');
+      x = skipOuter(x.expression);
+    }
+    const param = ts.isIdentifier(x) ? this.symbols.declarationOf(x) : undefined;
+    const binding = param && ts.isParameter(param) ? env.lookup(param) : undefined;
+    return binding && binding.kind !== 'expr' && binding.kind !== 'element' ? { param: param as ts.ParameterDeclaration, binding, keys } : undefined;
   }
 
   /** `changes['html'].currentValue` in `ngOnChanges(changes)`: the bound input. */
@@ -512,20 +569,23 @@ export class TaintEngine implements TaintAnalyzer {
 
   // ---------------------------------------------------------------- parameters & callbacks
 
+  private visitBound(bound: Binding, param: ts.ParameterDeclaration, path: Path, mode: Mode) {
+    const pname = nameOf(param) ?? '{…}';
+    if (bound.kind === 'emitted') return this.visitEmittedValue(bound.obs, bound.env, path, bound.upto, mode, param);
+    if (bound.kind === 'element') {
+      const p = this.extend(path, 'argument', bound.items, `passed as '${pname}'`, pname);
+      return mode === 'value' ? this.visit(bound.items, bound.env, select(p, '*')) : this.unresolved(`observable passed through callback parameter '${pname}'`, param);
+    }
+    for (const x of bound.exprs) {
+      this.visitArg(x, bound.env, this.extend(path, 'argument', isTemplateValue(x) ? this.templates.locate(x) : x, `passed as '${pname}'`, pname), mode);
+    }
+    if (!bound.exprs.length) this.constant();
+  }
+
   private visitParameter(param: ts.ParameterDeclaration, env: Env, path: Path, mode: Mode) {
     const pname = ts.isIdentifier(param.name) ? param.name.text : '{…}';
     const bound = env.lookup(param);
-    if (bound) {
-      if (bound.kind === 'expr') {
-        for (const x of bound.exprs) {
-          this.visitArg(x, bound.env, this.extend(path, 'argument', isTemplateValue(x) ? this.templates.locate(x) : x, `passed as '${pname}'`, pname), mode);
-        }
-        if (!bound.exprs.length) this.constant();
-      } else {
-        this.visitEmittedValue(bound.obs, bound.env, path, bound.upto, mode, param);
-      }
-      return;
-    }
+    if (bound) return this.visitBound(bound, param, path, mode);
     const fn = param.parent as ts.SignatureDeclaration;
     const idx = fn.parameters.indexOf(param);
     const fnName = nameOf(fn) ?? (ts.isVariableDeclaration(fn.parent) ? nameOf(fn.parent) : undefined) ?? 'callback';
@@ -570,7 +630,9 @@ export class TaintEngine implements TaintAnalyzer {
       for (const a of selected) {
         found = true;
         const arg = ts.isSpreadElement(a) ? a.expression : a;
-        this.visitAny(arg, callerEnv, this.extend(path, 'argument', call, `passed as '${pname}' to ${fnName}()`, pname), mode);
+        const p = this.extend(path, 'argument', call, `passed as '${pname}' to ${fnName}()`, pname);
+        // A rest parameter collects the arguments: `args[0]` is one of them.
+        this.visitAny(arg, callerEnv, param.dotDotDotToken ? (ts.isSpreadElement(a) ? anyElement(p) : inside(p)) : p, mode);
       }
       if (!selected.length && param.initializer) {
         found = true;
@@ -597,11 +659,12 @@ export class TaintEngine implements TaintAnalyzer {
     }
     // Operator inside `source.pipe(op1, op2, …)`.
     const pipe = call.parent;
-    if (ts.isCallExpression(call) && ts.isIdentifier(callee) && ts.isCallExpression(pipe) && memberName(pipe.expression) === 'pipe'
-      && (MAP_OPERATORS.has(method) || FLATTEN_OPERATORS.has(method) || PASSTHROUGH_OPERATORS.has(method)) && paramIndex === 0) {
-      const at = pipe.arguments.indexOf(call);
-      this.visitEmittedValue(pipe, env, path, at, mode, param);
-      return true;
+    if (ts.isCallExpression(call) && ts.isIdentifier(callee) && ts.isCallExpression(pipe) && memberName(pipe.expression) === 'pipe') {
+      const binding = this.operatorParameters(pipe, call, pipe.arguments.indexOf(call) + 1, method, env)[paramIndex];
+      if (binding) {
+        this.visitBound(binding, param, path, mode);
+        return true;
+      }
     }
     if (method === 'then' && recv && paramIndex === 0) {
       this.visitAny(recv, env, this.extend(path, 'reactive', call, 'resolved value passed to then()'), mode);
@@ -609,7 +672,7 @@ export class TaintEngine implements TaintAnalyzer {
     }
     if (['map', 'forEach', 'filter', 'find', 'some', 'every', 'flatMap', 'findLast'].includes(method) && recv && paramIndex === 0
       && !ts.isIdentifier(callee)) {
-      this.visit(recv, env, this.approx(this.extend(path, 'transform', call, `element passed to ${method}()`), 'collection element (element-insensitive)'));
+      this.visit(recv, env, select(this.approx(this.extend(path, 'transform', call, `element passed to ${method}()`), 'collection element (element-insensitive)'), '*'));
       return true;
     }
     if (method === 'update' && recv && paramIndex === 0 && this.signalDeclaration(recv)) {
@@ -627,12 +690,14 @@ export class TaintEngine implements TaintAnalyzer {
 
   // ---------------------------------------------------------------- calls
 
-  private visitCall(call: ts.CallExpression, env: Env, path: Path) {
+  private visitCall(call: ts.CallExpression, env: Env, selected: Path) {
     const callee = skipOuter(call.expression);
     const info = this.symbols.callee(call);
     const name = info?.name;
     const recv = memberObject(callee);
     const arg0 = call.arguments[0];
+    // Only calls that keep the structure of a value continue with the selection.
+    const path = whole(selected);
 
     const sanitizer = this.matchSanitizer(call, info);
     if (sanitizer) {
@@ -650,11 +715,11 @@ export class TaintEngine implements TaintAnalyzer {
     if (name?.startsWith('bypassSecurityTrust') && arg0) {
       return this.visit(arg0, env, this.extend(path, 'trust-bypass', call, `marked as trusted by ${name}() (no sanitization)`));
     }
-    if (call.arguments.length === 0 && this.signalDeclaration(callee)) return this.visitSignal(callee, env, path);
-    if (name === 'asReadonly' && recv && this.signalDeclaration(recv)) return this.visitSignal(recv, env, path);
+    if (call.arguments.length === 0 && this.signalDeclaration(callee)) return this.visitSignal(callee, env, selected);
+    if (name === 'asReadonly' && recv && this.signalDeclaration(recv)) return this.visitSignal(recv, env, selected);
 
     if (name && (name === 'firstValueFrom' || name === 'lastValueFrom') && arg0 && (!info?.origin || info.origin.module === 'rxjs')) {
-      return this.visitEmitted(arg0, env, this.extend(path, 'reactive', call, `awaited via ${name}()`), undefined);
+      return this.visitEmitted(arg0, env, this.extend(selected, 'reactive', call, `awaited via ${name}()`), undefined);
     }
 
     if (!recv && name && NODE_PATH_FUNCTIONS.has(name) && NODE_PATH_MODULES.has(info?.origin?.module ?? '')) {
@@ -673,9 +738,10 @@ export class TaintEngine implements TaintAnalyzer {
           return this.visit(arg0, env, this.extend(path, 'transform', call, `transformed by JSON.${name}()`));
         }
         if (ro.name === 'Math') return this.constant();
-        if ((ro.name === 'Promise' || ro.name === 'PromiseConstructor') && name === 'resolve' && arg0) return this.visit(arg0, env, path);
+        if ((ro.name === 'Promise' || ro.name === 'PromiseConstructor') && name === 'resolve' && arg0) return this.visit(arg0, env, selected);
         if ((ro.name === 'ObjectConstructor' || ro.name === 'Object') && ['assign', 'values', 'entries', 'freeze', 'fromEntries'].includes(name)) {
-          const p = this.approx(path, `Object.${name}() (field-insensitive)`);
+          const keeps = selected.sel.length > 0 && (name === 'assign' || name === 'freeze');
+          const p = keeps ? selected : this.approx(path, `Object.${name}() (field-insensitive)`);
           for (const a of call.arguments) this.visit(a, env, p);
           return;
         }
@@ -699,28 +765,29 @@ export class TaintEngine implements TaintAnalyzer {
       }
       if (this.isArrayLike(recv)) {
         if (ARRAY_PASSTHROUGH.has(name)) {
-          const p = this.extend(path, 'transform', call, `.${name}()`);
+          const q = this.extend(selected, 'transform', call, `.${name}()`);
+          const p = name === 'join' || name === 'flat' ? whole(q) : ARRAY_ELEMENT.has(name) ? select(q, '*') : anyElement(q);
           this.visit(recv, env, p);
           if (name === 'concat') for (const a of call.arguments) this.visit(a, env, p);
           return;
         }
         if ((name === 'map' || name === 'flatMap') && arg0) {
           const fn = this.flow.resolveFunction(arg0);
-          if (fn) return this.visitReturns(fn, [[recv]], env, this.extend(path, 'transform', call, `.${name}()`), 'value');
+          if (fn) return this.visitCallback(fn, recv, env, this.extend(name === 'map' ? inside(selected) : anyElement(selected), 'transform', call, `.${name}()`));
         }
       }
       if (name === 'then' && arg0) {
         const fn = this.flow.resolveFunction(arg0);
-        if (fn) return this.visitReturns(fn, [[recv]], env, this.extend(path, 'reactive', call, 'then()'), 'value');
+        if (fn) return this.visitReturns(fn, [[recv]], env, this.extend(selected, 'reactive', call, 'then()'), 'value');
       }
-      if ((name === 'catch' || name === 'finally') && this.isPromiseLike(recv)) return this.visit(recv, env, path);
+      if ((name === 'catch' || name === 'finally') && this.isPromiseLike(recv)) return this.visit(recv, env, selected);
       if ((name === 'toString' || name === 'valueOf') && call.arguments.length === 0) {
         return this.visit(recv, env, this.extend(path, 'transform', call, `.${name}()`));
       }
     }
 
     if (info?.declaration) {
-      return this.visitReturns(info.declaration, call.arguments.map((a) => [a]), env, this.extend(path, 'return', call, `returned from ${name}()`, name), 'value');
+      return this.visitReturns(info.declaration, call.arguments.map((a) => [a]), env, this.extend(selected, 'return', call, `returned from ${name}()`, name), 'value');
     }
     // ParamMap / URLSearchParams / Map style lookups: the result derives from the container.
     if (recv && (name === 'get' || name === 'getAll')) {
@@ -752,6 +819,15 @@ export class TaintEngine implements TaintAnalyzer {
     }
     if (o && (o.module === 'dom' || o.module === 'lib') && ['Date', 'RegExp', 'Map', 'Set', 'Error', 'Number'].includes(o.name)) return this.constant();
     this.unresolved(`constructed value new ${shortText(e.expression, 30)}()`, e);
+  }
+
+  /** `items.map((item) => …)`: the parameter is an element of `items`. */
+  private visitCallback(fn: ts.SignatureDeclaration, items: ts.Expression, env: Env, path: Path) {
+    const inner = new Env(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) ? env : undefined);
+    if (fn.parameters[0]) inner.bindings.set(fn.parameters[0], { kind: 'element', items, env });
+    const returns = returnExpressions(fn);
+    if (!returns.length) return this.constant();
+    for (const x of returns) this.visit(x, inner, path);
   }
 
   /** Input `transform` function applied to a bound value. */
@@ -975,40 +1051,8 @@ export class TaintEngine implements TaintAnalyzer {
     const recv = memberObject(callee);
 
     if (name === 'pipe' && recv) {
-      const ops = e.arguments;
-      const n = upto ?? ops.length;
-      if (n === 0) return this.visitEmitted(recv, env, path, undefined);
-      const op = skipOuter(ops[n - 1]!);
-      const opName = ts.isCallExpression(op) && ts.isIdentifier(skipOuter(op.expression)) ? (skipOuter(op.expression) as ts.Identifier).text : undefined;
-      if (!opName || !ts.isCallExpression(op)) return this.unsupported('non-call pipe operator', op);
-      if (PASSTHROUGH_OPERATORS.has(opName)) return this.visitEmitted(e, env, path, n - 1);
-      if (VALUE_ADDING_OPERATORS.has(opName)) {
-        for (const a of op.arguments) this.visit(a, env, path);
-        return this.visitEmitted(e, env, path, n - 1);
-      }
-      if (opName === 'catchError') {
-        this.visitEmitted(e, env, path, n - 1);
-        const fn = op.arguments[0] && this.flow.resolveFunction(op.arguments[0]);
-        if (fn) for (const r of returnExpressions(fn)) this.visitEmitted(r, new Env(env), path, undefined);
-        return;
-      }
-      if (MAP_OPERATORS.has(opName) || FLATTEN_OPERATORS.has(opName)) {
-        const a0 = op.arguments[0];
-        const p = this.extend(path, 'reactive', op, `transformed by ${opName}()`);
-        if (a0 && ts.isPropertyAccessExpression(skipOuter(a0)) && shortText(a0) === 'JSON.parse') return this.visitEmitted(e, env, p, n - 1);
-        const fn = a0 && this.flow.resolveFunction(a0);
-        if (!fn) return this.unsupported(`${opName}() with an unresolved projection`, op);
-        const inner = new Env(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) ? env : undefined);
-        if (fn.parameters[0]) inner.bindings.set(fn.parameters[0], { kind: 'emitted', obs: e, upto: n - 1, env });
-        const returns = returnExpressions(fn);
-        if (!returns.length) return this.constant();
-        for (const r of returns) {
-          if (MAP_OPERATORS.has(opName)) this.visit(r, inner, p);
-          else this.visitEmitted(r, inner, p, undefined);
-        }
-        return;
-      }
-      return this.unsupported(`RxJS operator ${opName}()`, op);
+      const n = upto ?? e.arguments.length;
+      return n === 0 ? this.visitEmitted(recv, env, path, undefined) : this.visitOperator(e, n, env, path);
     }
     if (name === 'asObservable' && recv) return this.visitEmitted(recv, env, path, undefined);
     if (ts.isIdentifier(callee)) {
@@ -1017,18 +1061,22 @@ export class TaintEngine implements TaintAnalyzer {
         if (!e.arguments.length) this.constant();
         return;
       }
-      if (name === 'from' && e.arguments[0]) return this.visit(e.arguments[0], env, this.approx(path, 'from() element'));
+      if (name === 'from' && e.arguments[0]) return this.visit(e.arguments[0], env, select(this.approx(path, 'from() element'), '*'));
       if (name && COMBINATORS.has(name) && e.arguments.length) {
-        // combineLatest([a, b]) / forkJoin({ a, b }) / merge(a, b): emitted values derive from every input.
-        const inputs = e.arguments.flatMap((a) => {
-          const x = skipOuter(a);
-          if (ts.isArrayLiteralExpression(x)) return [...x.elements];
-          if (ts.isObjectLiteralExpression(x)) return x.properties.flatMap((m) => (ts.isPropertyAssignment(m) ? [m.initializer] : ts.isShorthandPropertyAssignment(m) ? [m.name] : []));
-          return [a];
-        });
-        const tuple = name === 'combineLatest' || name === 'forkJoin' || name === 'zip';
         const p = this.extend(path, 'reactive', e, `combined by ${name}()`);
-        for (const input of inputs) this.visitEmitted(input as ts.Expression, env, tuple ? this.approx(p, `${name}() tuple element (element-insensitive)`) : p, undefined);
+        if (name !== 'combineLatest' && name !== 'forkJoin' && name !== 'zip') {
+          for (const a of e.arguments) this.visitEmitted(a, env, p, undefined);
+          return;
+        }
+        // combineLatest([a, b]) / forkJoin({ a, b }) / zip(a, b)
+        const first = skipOuter(e.arguments[0]!);
+        const inputs = new Map<string, ts.Expression>();
+        if (ts.isObjectLiteralExpression(first)) {
+          for (const m of first.properties) if (nameOf(m) && (ts.isPropertyAssignment(m) || ts.isShorthandPropertyAssignment(m))) inputs.set(nameOf(m)!, ts.isPropertyAssignment(m) ? m.initializer : m.name);
+        } else (ts.isArrayLiteralExpression(first) ? first.elements : e.arguments).forEach((a, i) => inputs.set(String(i), a));
+        const chosen = inputs.get(path.sel[0] ?? '');
+        if (chosen) return this.visitEmitted(chosen, env, inside(this.approx(p, `${name}() tuple element`)), undefined);
+        for (const input of inputs.values()) this.visitEmitted(input, env, inside(this.approx(p, `${name}() tuple element (element-insensitive)`)), undefined);
         return;
       }
       if (name === 'toObservable' && e.arguments[0]) return this.visitSignal(e.arguments[0], env, this.extend(path, 'signal', e, 'converted by toObservable()'));
@@ -1043,6 +1091,77 @@ export class TaintEngine implements TaintAnalyzer {
       return this.visitReturns(info.declaration, e.arguments.map((a) => [a]), env, this.extend(path, 'return', e, `observable returned from ${info.name}()`, info.name), 'emitted');
     }
     this.unsupported(`observable factory ${name ?? shortText(callee, 30)}()`, e);
+  }
+
+  /** What the callback parameters of a pipe operator receive (`op` is operator number `n`, counted from 1). */
+  private operatorParameters(pipe: ts.CallExpression, op: ts.CallExpression, n: number, name: string, env: Env): Binding[] {
+    const source: Binding = { kind: 'emitted', obs: pipe, upto: n - 1, env };
+    if (MAP_OPERATORS.has(name) || FLATTEN_OPERATORS.has(name) || PASSTHROUGH_OPERATORS.has(name)) return [source];
+    // The accumulator is the operator's own previous output.
+    if (ACCUMULATORS.has(name)) return [{ ...source, upto: n }, source];
+    if (name === 'withLatestFrom') return [source, ...op.arguments.slice(0, -1).map((obs): Binding => ({ kind: 'emitted', obs, upto: undefined, env }))];
+    return [];
+  }
+
+  /** Emissions of `pipe` after its first `n` operators. */
+  private visitOperator(pipe: ts.CallExpression, n: number, env: Env, path: Path): void {
+    const op = skipOuter(pipe.arguments[n - 1]!);
+    const name = ts.isCallExpression(op) && ts.isIdentifier(skipOuter(op.expression)) ? (skipOuter(op.expression) as ts.Identifier).text : undefined;
+    if (!name || !ts.isCallExpression(op)) return this.unsupported('non-call pipe operator', op);
+    const source = (p: Path) => this.visitEmitted(pipe, env, p, n - 1);
+    const a0 = op.arguments[0];
+
+    if (PASSTHROUGH_OPERATORS.has(name)) return source(path);
+    if (VALUE_ADDING_OPERATORS.has(name)) {
+      for (const a of op.arguments) this.visit(a, env, path);
+      return source(path);
+    }
+    if (name === 'catchError') {
+      source(path);
+      const fn = a0 && this.flow.resolveFunction(a0);
+      if (fn) for (const r of returnExpressions(fn)) this.visitEmitted(r, new Env(env), path, undefined);
+      return;
+    }
+    const p = this.extend(path, 'reactive', op, MAP_OPERATORS.has(name) || FLATTEN_OPERATORS.has(name) ? `transformed by ${name}()` : `through ${name}()`);
+    if (MERGE_OPERATORS.has(name)) {
+      source(p);
+      for (const a of op.arguments) this.visitEmitted(a, env, p, undefined);
+      return;
+    }
+    if (COLLECT_OPERATORS.has(name)) return source(this.approx(inside(p), `${name}() collects emissions (element-insensitive)`));
+    if (name === 'pairwise') return source(selectedIndex(p) === undefined ? this.approx(inside(p), 'pairwise() tuple (element-insensitive)') : inside(p));
+
+    const projection = MAP_OPERATORS.has(name) || FLATTEN_OPERATORS.has(name) || ACCUMULATORS.has(name) ? a0
+      : name === 'withLatestFrom' ? op.arguments.find((a) => this.flow.resolveFunction(a)) : undefined;
+    if (TUPLE_OPERATORS.has(name) && !projection) {
+      // [source, …others]
+      const index = selectedIndex(p);
+      const q = index === undefined ? this.approx(inside(p), `${name}() tuple element (element-insensitive)`) : inside(p);
+      if (index === undefined || index === 0) source(q);
+      op.arguments.forEach((a, i) => {
+        if (index === undefined || index === i + 1) this.visitEmitted(a, env, q, undefined);
+      });
+      return;
+    }
+    if (!projection) return this.unsupported(`RxJS operator ${name}()`, op);
+    if (ts.isPropertyAccessExpression(skipOuter(projection)) && shortText(projection) === 'JSON.parse') return source(whole(p));
+    const fn = this.flow.resolveFunction(projection);
+    if (!fn) return this.unsupported(`${name}() with an unresolved projection`, op);
+    const inner = new Env(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) ? env : undefined);
+    const bindings = this.operatorParameters(pipe, op, n, name, env);
+    fn.parameters.forEach((param, i) => {
+      if (bindings[i]) inner.bindings.set(param, bindings[i]);
+    });
+    if (ACCUMULATORS.has(name)) {
+      if (op.arguments[1]) this.visit(op.arguments[1], env, p); // seed
+      else source(p); // without a seed the first emission is the first accumulator
+    }
+    const returns = returnExpressions(fn);
+    if (!returns.length) return this.constant();
+    for (const r of returns) {
+      if (FLATTEN_OPERATORS.has(name) || name === 'mergeScan' || name === 'switchScan') this.visitEmitted(r, inner, p, undefined);
+      else this.visit(r, inner, p);
+    }
   }
 
   // ---------------------------------------------------------------- types
