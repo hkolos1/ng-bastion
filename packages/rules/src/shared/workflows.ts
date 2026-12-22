@@ -1,4 +1,5 @@
 import type { AnalysisContext, SourceLocation } from '@ngbastion/plugin-api';
+import { relative } from './common.js';
 import { textLocation } from './files.js';
 
 /**
@@ -275,7 +276,8 @@ export const UNTRUSTED_CONTEXT = new RegExp(
 /** Files of the project and the workspace root matching `glob`, outside build output / dependencies. */
 export function configFiles(ctx: AnalysisContext, glob: string): string[] {
   const all = new Set([...ctx.findFiles(glob), ...ctx.findWorkspaceFiles(glob)]);
-  return [...all].filter((f) => !/[/\\](node_modules|dist|\.angular|coverage|tmp|out-tsc)[/\\]/.test(f)).sort();
+  // Relative to the workspace: the checkout itself may live below a folder named `tmp` or `dist`.
+  return [...all].filter((f) => !/(^|[/\\])(node_modules|dist|\.angular|coverage|tmp|out-tsc)[/\\]/.test(relative(ctx, f))).sort();
 }
 
 /** Line-located `key <sep> value` pairs of an ini / rc / simple YAML file (comments skipped). */
