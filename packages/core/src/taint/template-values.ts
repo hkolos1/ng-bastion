@@ -101,7 +101,7 @@ export class TemplateValues {
     const info = this.index.inputOf(cls, name)!;
     if (!this.engine.budget(path, `i:${cls.getSourceFile().fileName}:${cls.pos}:${name}:${mode}`)) return;
     const { bindings, opaque } = this.index.inputBindings(cls, name, info);
-    if (opaque) this.engine.unresolved(`setInput('${info.alias}', …) on a component that could not be determined`, opaque);
+    for (const o of opaque) this.engine.unresolved(o.reason, o.node);
     if (!bindings.length) {
       return this.engine.unresolved(`input '${name}' of ${cls.name?.text ?? 'component'} is supplied by a parent binding that is not visible`, node);
     }

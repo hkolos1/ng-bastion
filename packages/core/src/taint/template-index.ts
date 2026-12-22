@@ -318,7 +318,7 @@ export class TemplateIndex {
   // ---------------------------------------------------------------- queries
 
   /** Every visible place that supplies input `name` declared by `cls`. */
-  inputBindings(cls: ts.ClassDeclaration, name: string, info: InputInfo): { bindings: InputBinding[]; opaque?: ts.Node } {
+  inputBindings(cls: ts.ClassDeclaration, name: string, info: InputInfo): { bindings: InputBinding[]; opaque: { node: ts.Node; reason: string }[] } {
     const usages = this.usagesByClass ?? this.buildUsages();
     const bindings: InputBinding[] = [];
     for (const { node, directive, approx } of usages.get(cls) ?? []) {
@@ -336,16 +336,74 @@ export class TemplateIndex {
         });
       }
     }
-    let opaque: ts.Node | undefined;
+    const opaque = (this.dynamicInputs().get(info.alias) ?? []).filter((d) => !d.target || this.lineage(d.target).includes(cls));
+    const routed = this.routedComponents().get(cls);
+    if (routed) opaque.push({ node: routed, reason: `input '${info.alias}' can be set by the router (withComponentInputBinding)` });
     for (const { call, component } of this.setInputCalls().get(info.alias) ?? []) {
-      if (!component) opaque = call;
+      if (!component) opaque.push({ node: call, reason: `setInput('${info.alias}', …) on a component that could not be determined` });
       else if (this.lineage(component).includes(cls)) {
         bindings.push({
           name: info.alias, child: component.name?.text ?? 'component', parent: 'setInput()', location: locationOf(call), value: call.arguments[1]!,
         });
       }
     }
-    return { bindings, ...(opaque ? { opaque } : {}) };
+    return { bindings, opaque };
+  }
+
+  private dynamic?: Map<string, { target?: ts.ClassDeclaration; node: ts.Node; reason: string }[]>;
+  /** Inputs exposed through `hostDirectives` or set by `inputBinding()` / `twoWayBinding()`, by public name. */
+  private dynamicInputs() {
+    if (this.dynamic) return this.dynamic;
+    this.dynamic = new Map();
+    const classOf = (e: ts.Expression | undefined) => {
+      const decl = e && this.symbols.declarationOf(e);
+      return decl && ts.isClassDeclaration(decl) ? decl : undefined;
+    };
+    for (const c of this.index.classes) {
+      const meta = this.meta(c);
+      const hosts = meta && prop(meta, 'hostDirectives');
+      if (!hosts || !ts.isArrayLiteralExpression(skipOuter(hosts))) continue;
+      for (const el of (skipOuter(hosts) as ts.ArrayLiteralExpression).elements) {
+        const host = skipOuter(el);
+        const inputs = ts.isObjectLiteralExpression(host) ? prop(host, 'inputs') : undefined;
+        if (!inputs || !ts.isArrayLiteralExpression(skipOuter(inputs))) continue; // not exposed: templates cannot set them
+        const target = classOf(prop(host as ts.ObjectLiteralExpression, 'directive'));
+        for (const i of (skipOuter(inputs) as ts.ArrayLiteralExpression).elements) {
+          const name = this.symbols.constantString(i)?.split(':')[0]!.trim();
+          if (name) push(this.dynamic, name, { ...(target ? { target } : {}), node: i, reason: `input '${name}' is exposed through hostDirectives of ${c.name?.text ?? 'a component'}` });
+        }
+      }
+    }
+    for (const call of this.index.calls) {
+      const fn = callName(call.expression);
+      if ((fn !== 'inputBinding' && fn !== 'twoWayBinding') || !call.arguments[0]) continue;
+      const name = this.symbols.constantString(call.arguments[0]);
+      let creator: ts.Node | undefined = call.parent;
+      while (creator && !(ts.isCallExpression(creator) && (memberName(creator.expression) ?? callName(creator.expression)) === 'createComponent')) creator = creator.parent;
+      const target = classOf((creator as ts.CallExpression | undefined)?.arguments[0]);
+      if (name) push(this.dynamic, name, { ...(target ? { target } : {}), node: call, reason: `input '${name}' is set through ${fn}()` });
+    }
+    return this.dynamic;
+  }
+
+  private routed?: Map<ts.ClassDeclaration, ts.Node>;
+  /** Components used in routes, when the router binds route data to inputs. */
+  private routedComponents() {
+    if (this.routed) return this.routed;
+    const routed = (this.routed = new Map<ts.ClassDeclaration, ts.Node>());
+    const visit = (n: ts.Node): void => {
+      if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name) && (n.name.text === 'component' || n.name.text === 'loadComponent')) {
+        // `X` or `() => import('./x').then((m) => m.X)`
+        const add = (e: ts.Node): void => {
+          const decl = ts.isIdentifier(e) || ts.isPropertyAccessExpression(e) ? this.symbols.declarationOf(e) : undefined;
+          if (decl && ts.isClassDeclaration(decl)) routed.set(decl, n);
+          else ts.forEachChild(e, add);
+        };
+        add(n.initializer);
+      } else ts.forEachChild(n, visit);
+    };
+    if (this.index.files.some((f) => /\b(withComponentInputBinding|bindToComponentInputs)\b/.test(f.text))) this.index.files.forEach(visit);
+    return routed;
   }
 
   private setInputs?: Map<string, { call: ts.CallExpression; component?: ts.ClassDeclaration }[]>;

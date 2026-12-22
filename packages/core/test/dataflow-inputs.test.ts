@@ -166,6 +166,26 @@ export class P { v = location.hash; w = window.name; k = 'const'; }`,
     expect(r!.constant).toBe(true);
   });
 
+  it.each([
+    ['hostDirectives', "@Component({ selector: 'host', template: '', hostDirectives: [{ directive: Child, inputs: ['html: content'] }] }) export class Host {}", /exposed through hostDirectives of Host/],
+    ['inputBinding()', "import { inputBinding, ViewContainerRef } from '@angular/core'; export class D { vcr = inject(ViewContainerRef); go(v: string) { this.vcr.createComponent(Child, { bindings: [inputBinding('html', () => v)] }); } }", /set through inputBinding/],
+    ['router input binding', "import { provideRouter, withComponentInputBinding } from '@angular/router'; export const p = provideRouter([{ path: 'x', component: Child }], withComponentInputBinding());", /set by the router/],
+    ['a lazy route', "import { provideRouter, withComponentInputBinding } from '@angular/router'; export const p = provideRouter([{ path: 'x', loadComponent: () => import('./child').then((m) => m.Child) }], withComponentInputBinding());", /set by the router/],
+  ])('does not call an input constant when it can also be set through %s', async (_name, extra, reason) => {
+    const [r] = await traceSink(family(SIGNAL, '<app-child html="ok" />', '', extra));
+    expect(r!.constant).toBe(false);
+    expect(r!.unresolved.map((u) => u.reason)).toEqual([expect.stringMatching(reason)]);
+  });
+
+  it.each([
+    ['a host directive that does not expose the input', "@Component({ selector: 'host', template: '', hostDirectives: [Child] }) export class Host {}"],
+    ['inputBinding() of another component', "import { inputBinding, ViewContainerRef } from '@angular/core'; @Component({ selector: 'o', template: '' }) export class Other { html = input(''); } export class D { vcr = inject(ViewContainerRef); go(v: string) { this.vcr.createComponent(Other, { bindings: [inputBinding('html', () => v)] }); } }"],
+    ['a route without input binding', "import { provideRouter } from '@angular/router'; export const p = provideRouter([{ path: 'x', component: Child }]);"],
+  ])('keeps an input constant next to %s', async (_name, extra) => {
+    const [r] = await traceSink(family(SIGNAL, '<app-child html="ok" />', '', extra));
+    expect(r!.constant).toBe(true);
+  });
+
   it('terminates on recursive components', async () => {
     const [r] = await traceSink({
       'a.ts': `${CORE}@Component({ selector: 'app-tree', template: '<app-tree [html]="html" /><app-tree [html]="wrap(html)" />' }) export class Tree { @Input() html = ''; wrap(v: string) { return '<i>' + v; } show() { sink(this.html); } }
