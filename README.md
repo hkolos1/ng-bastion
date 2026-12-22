@@ -109,6 +109,19 @@ Exit codes: **0** success · **1** security gate failed · **2** configuration o
 
 Open the HTML file directly in a browser to explore severity, confidence, source-to-sink evidence and remediation. HTML requires an output path. Add `--redact-source` to withhold snippets, finding messages, trace descriptions and diagnostic messages before sharing. Paths and rule metadata remain visible. Use the browser’s Print command to export the current filtered selection, including all its pages.
 
+### ESLint and IDE
+
+`@ngbastion/eslint-plugin` shows the same findings in the editor and in `eslint` runs (ESLint 9 or 10, flat config):
+
+```js
+// eslint.config.js
+import ngbastion from '@ngbastion/eslint-plugin';
+
+export default [ngbastion.configs.recommended];
+```
+
+ESLint reports only the files it lints. Workflows, hosting configuration and other non-TypeScript files need the CLI. [Setup and limits](apps/website/content/docs/eslint.md)
+
 ### Configuration
 
 ```ts

@@ -6,7 +6,7 @@
             │ (packages/   │     │ config         │  extends, policies, exceptions
             │  cli)        │     └────────────────┘
             │ reporters:   │     ┌────────────────┐
-            │ terminal/HTML│────▶│ @ngbastion/    │  builtinRules NGB001–NGB100
+            │ terminal/HTML│────▶│ @ngbastion/    │  builtinRules NGB001–NGB150
             │ JSON, SARIF  │     │ rules          │──┐ (depend only on plugin-api)
             └──────┬───────┘     └────────────────┘  │
                    │ scan()                           │ SecurityRule.analyze(ctx)
