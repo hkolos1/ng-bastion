@@ -25,6 +25,7 @@ export const ngb005 = defineRule({
         'Script elements given a constant non-JavaScript `type` (e.g. `application/ld+json` structured data) are data blocks and are not reported',
       ],
       limitations: [
+        'Membership in a constant list of script URLs suppresses the finding. A host or same-origin check only lowers confidence to medium, because any file on that host (CDN packages, JSONP endpoints, uploads) can still be chosen.',
         'Only script elements stored in a local variable or class field are tracked; elements passed through helper functions are not.',
         'Script tags injected via HTML strings are covered by NGB003, not this rule.',
       ],
@@ -62,6 +63,8 @@ document.body.appendChild(s);`,
         sinkDescription: what,
         message: (f) => `Untrusted data (${f.source.description}) controls ${what}.`,
         ...(hasFixedOrigin(prefix) ? {} : { unresolvedMessage: `${what} is set from a dynamic value whose origin could not be determined; restrict it to trusted script locations.` }),
+        // Any file on an allowed host can still be chosen (CDNs, JSONP endpoints, uploads): only exact URLs are safe.
+        credit: (v) => (!inline && v.host === 'strong' && v.scheme === 'strong' ? 'medium' : undefined),
         severity: (f) => (inline && f ? 'critical' : undefined),
       }));
     };

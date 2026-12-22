@@ -1,6 +1,7 @@
 import type * as ts from 'typescript';
 import { defineRule, lowerConfidence, type RuleFinding } from '@ngbastion/plugin-api';
 import { flowEvidence, isGlobalCall, sinkStep, strip } from '../shared/common.js';
+import { exactlyAllowed } from '../shared/url-guards.js';
 
 const ATTACKER = new Set(['url', 'message', 'window-name', 'referrer', 'user-input']);
 const ESCAPE = /escape|quote|sanitiz/i;
@@ -26,6 +27,7 @@ export const ngb037 = defineRule({
         'Files named `server.ts`, `main.server.ts`, `app.config.server.ts` or under `server/` raise the severity to high',
       ],
       limitations: [
+        'A value limited to a constant allowlist before the call is not reported; other validation of the pattern is not credited.',
         'Whether the resulting pattern is exponential is not analyzed; any unescaped untrusted pattern is reported.',
         'Code shared between browser and SSR is reported with medium severity unless it is in a server file.',
       ],
@@ -52,7 +54,7 @@ this.results = this.items.filter((i) => new RegExp(q, 'i').test(i.name));`,
     const check = (node: ts.Node, pattern: ts.Expression, api: string) => {
       const result = ctx.taint.trace(pattern, { context: 'generic' });
       const flow = result.flows.find((f) => ATTACKER.has(f.source.kind));
-      if (!flow) return;
+      if (!flow || exactlyAllowed(ctx, node, pattern, { context: 'generic', relevant: (f) => ATTACKER.has(f.source.kind) })) return;
       if (flow.steps.some((s) => ESCAPE.test(s.description)) || result.names.some((n) => ESCAPE.test(n))) return;
       const server = SERVER_FILE.test(node.getSourceFile().fileName);
       const self = flow.source.kind === 'user-input';

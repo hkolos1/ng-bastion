@@ -1,7 +1,7 @@
 import type * as ts from 'typescript';
 import { defineRule, type AnalysisContext, type RuleFinding } from '@ngbastion/plugin-api';
 import { constantPrefix, flowEvidence, memberName, methodCall, receiverOf, sinkStep, strip } from '../shared/common.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation } from '../shared/url-guards.js';
 import { navigationSinks, type NavigationSink } from './ngb011-untrusted-redirect.js';
 
 const ELEMENT_URL_PROPS: Record<string, string[]> = {
@@ -60,13 +60,14 @@ export const ngb012 = defineRule({
         'Navigating to `javascript:` executes script in the current origin. Angular sanitizes `[href]`/`[src]` template bindings, but direct DOM writes (`a.href = v`, `location.href = v`, `iframe.src = v`) and `window.open()` receive the raw string.',
       patterns: [
         'Sinks: `location.href = v`, `location = v`, `location.assign()/replace()`, `window.open()`, `anchor.href = v`, `iframe.src = v`, `form.action = v`, `object.data = v`, `setAttribute("href"|"src", v)` and `Renderer2.setAttribute/setProperty` on those element types',
-        'Recognized scheme validation: `new URL(v).protocol` compared or allowlisted, `/^https?:/i.test(v)`, `v.startsWith("https://")`, relative paths (`v.startsWith("/")`), same-origin comparison',
+        'Recognized scheme validation: `new URL(v).protocol` compared or allowlisted, `/^https?:/i.test(v)`, `v.startsWith("https://")`, relative paths (`v.startsWith("/")`), same-origin comparison, membership in a constant URL list, and project validators whose body proves one of these',
         'A constant non-empty prefix (`"/profile/" + id`, `` `https://example.com/${x}` ``) fixes the scheme and is not reported',
         'Pattern: a constant `javascript:` / `data:` prefix concatenated with a dynamic value',
       ],
       limitations: [
         'Only validation inside the function containing the sink is considered.',
-        'Calls to project validation functions in a guard are not analyzed; such findings are kept with low confidence.',
+        'Project validators that are not fully understood (library calls, state, deep nesting) keep the finding with low confidence.',
+        'A host allowlist alone does not fix the scheme: `javascript://allowed.example/%0a…` has an allowed host name.',
         'Template bindings are not reported because Angular sanitizes them.',
       ],
       falsePositives: [
@@ -101,7 +102,7 @@ if (next.protocol === 'https:') this.link.nativeElement.href = next.href;`,
       const result = ctx.taint.trace(sink.value, { context: 'url' });
       const flow = result.flows[0];
       if (!flow) continue;
-      const v = urlValidation(ctx, sink.node, valueNames(ctx, sink.value, result.names));
+      const v = urlValidation(ctx, sink.node, sink.value);
       if (v.scheme === 'strong') continue;
       findings.push({
         node: sink.node,

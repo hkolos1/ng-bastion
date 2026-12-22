@@ -53,10 +53,10 @@ export const ngb073 = defineRule({
       ],
       limitations: [
         'ORM query builders with object conditions are not analyzed (they parameterize values).',
-        'SQL assembled in helper functions is followed only as far as the taint engine follows the flow; dynamic identifiers (table / column names) validated by an allowlist are still reported.',
+        'SQL assembled in helper functions is followed only as far as the taint engine follows the flow; dynamic identifiers (table / column names) are accepted only when limited to a constant allowlist, not when matched by a pattern.',
       ],
       falsePositives: [
-        'A column name chosen from request data but checked against an allowlist in a separate function is reported; inline the check or document an exception.',
+        'A column name checked by a function that is not fully understood (library calls, state) is reported; compare it with a constant list or document an exception.',
       ],
       remediation:
         'Use placeholders and pass values separately (`$1` / `?` with a values array, Prisma `$queryRaw` tagged templates, knex bindings). Choose dynamic identifiers (sort column, direction) from a fixed map instead of inserting the request value.',

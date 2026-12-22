@@ -2,6 +2,7 @@ import type * as ts from 'typescript';
 import { defineRule, type AnalysisContext, type RuleFinding, type TaintFlow } from '@ngbastion/plugin-api';
 import { constantPrefix, flowEvidence, hasFixedOrigin, importedFrom, is, memberName, receiverOf, sinkStep, strip } from '../shared/common.js';
 import { objectProp } from '../shared/http.js';
+import { urlValidation } from '../shared/url-guards.js';
 
 /** `<base>` elements: typed `HTMLBaseElement`, `querySelector('base')`, `createElement('base')`. */
 function isBaseElement(ctx: AnalysisContext, e: ts.Expression): boolean {
@@ -47,7 +48,7 @@ export const ngb054 = defineRule({
       patterns: [
         "`<base>` element: `document.querySelector('base').href = v`, `createElement('base')` + `setAttribute('href', v)`, values typed `HTMLBaseElement` — high",
         "`{ provide: APP_BASE_HREF, useValue: v }` and `useFactory: () => v` — medium",
-        "Not reported: a constant prefix such as `'/app/' + x`, `` `/${tenant}` `` after a constant segment, or `https://cdn.example.com/` + x; a bare `'/' + x` prefix is reported with low confidence (`x` could start with `/`)",
+        "Not reported: a constant prefix such as `'/app/' + x`, `` `/${tenant}` `` after a constant segment, or `https://cdn.example.com/` + x; values limited to a constant list, own-origin / origin-checked values, and `'/' + x` with `x` matched by an identifier pattern; any other bare `'/' + x` prefix is reported with low confidence (`x` could start with `/`)",
         "Host / X-Forwarded-* headers are left to NGB042",
       ],
       limitations: [
@@ -76,7 +77,8 @@ export const ngb054 = defineRule({
       const pin = pinned(ctx, value);
       if (pin === 'pinned') return;
       const flow: TaintFlow | undefined = ctx.taint.trace(value, { context: 'resource-url' }).flows.find((f) => f.source.kind !== 'request-header');
-      if (!flow) return;
+      const v = flow && urlValidation(ctx, sink, value, { context: 'resource-url', relevant: (f) => f.source.kind !== 'request-header' });
+      if (!flow || (v?.host === 'strong' && v.scheme === 'strong')) return;
       findings.push({
         node: sink,
         message: `${what} is set from untrusted data (${flow.source.description}); relative URLs can then resolve to an attacker-chosen origin.`,

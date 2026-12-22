@@ -43,8 +43,12 @@ pages (and \`ngbastion explain <ID>\`) repeat the rule-specific items below.
   sequences can be off by a few columns.
 - **Unmodeled library calls** propagate argument taint with reduced confidence — this can create
   false positives (a library that escapes its input) and the absence of a model can hide others.
-- **Validation logic** in separate functions is not interpreted; only recognized sanitizers,
-  configured \`trustedSanitizers\` and the guard patterns each rule documents are credited.
+- **Validation logic**: only recognized sanitizers, configured \`trustedSanitizers\` and the guard
+  patterns each rule documents are credited. URL rules also evaluate small project validators,
+  \`asserts\` helpers and helpers that return a validated value (up to three nested calls). A check
+  must dominate the use, concern the same unmodified value, and compare it with constants or
+  configuration. Validation by a caller, in middleware or in RxJS \`filter()\` is not credited, and an
+  allowlist passed to a project function that modifies it is not tracked.
 - **Without installed dependencies**, framework APIs are identified from import declarations. This
   is reliable for direct usage but misses types flowing through generic helpers or re-exported
   wrappers (an \`unresolved-imports\` diagnostic is emitted).
