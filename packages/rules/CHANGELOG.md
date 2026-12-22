@@ -1,5 +1,26 @@
 # @ngbastion/rules
 
+## 0.4.0
+
+### Minor Changes
+
+- dac8dc3: Fewer false positives from validated values. URL rules (NGB002, NGB011, NGB012, NGB013, NGB026, NGB034, NGB054, NGB060, NGB061, NGB076) now credit exact allowlists (arrays, Sets, Maps, object keys, `indexOf`, `switch` and `===` chains) and evaluate project validators, type predicates, assertion helpers and helpers that return a validated URL, across files. A value limited to a constant list, including `LIST.includes(x) ? x : fallback`, is no longer reported by any source-to-sink rule that shares this check (NGB001-NGB005, NGB035, NGB037, NGB077 and other server rules). Checks must dominate the use, concern the same unmodified value and use a trusted allowlist. Validators that prove nothing, inverted checks, patterns with unescaped dots and origin prefixes without a trailing slash no longer suppress or hide findings.
+- ec5f4fd: Server rules now work in projects that have `@types/node` and `@types/express` installed. Type origins named the typings package (`@types/node`) instead of the module (`fs`, `express`), so NGB061, NGB069, NGB076, NGB077, NGB078 and other server rules silently found nothing there. Expect new findings in server code on upgrade.
+- 8334f16: Add rules NGB131–NGB140 for Angular apps shipped with Electron, Capacitor or Cordova: weakened renderer isolation, disabled web security, unchecked `shell.openExternal()` URLs, generic IPC exposed to the page, permission and certificate handlers that accept everything, cleartext traffic, wildcard navigation, credentials in unencrypted mobile storage, and web view debugging in release builds. Electron main and preload scripts outside the Angular tsconfig are analyzed too.
+- e7ad640: Add NGB101–NGB110 for XSS in the Angular and UI-library ecosystem: reusable trust-bypass pipes, weakened DOMPurify options, markdown rendered as trusted HTML, disabled rich-text sanitization, untrusted HTML in dialogs, tooltips, jQuery / D3, map popups, grid renderers and Blob documents, and static CSP nonces.
+- 6f4bc50: Add rules NGB121–NGB130: permissive Firebase security rules, admin credentials in browser code, AI provider keys exposed in the browser, GraphQL injection, catastrophic regular expressions on untrusted input, disabled Angular SSR host allowlist, committed registry credentials, secrets in Docker builds, nginx alias path traversal, and missing clickjacking protection.
+- 5ffd1b1: Add ten rules for the Node / Express code of Angular SSR servers and BFFs: XML external entities (NGB141), unsafe deserialization (NGB142), archive path traversal (NGB143), unsafe file uploads (NGB144), JWT lifetime not enforced (NGB145), mass assignment (NGB146), static file servers exposing project files (NGB147), disabled security headers (NGB148), disabled GraphQL server protections (NGB149) and untrusted reverse-proxy targets (NGB150).
+- 6671082: Add ten rules for authentication, identity and client state (NGB111–NGB120): route guards that always allow, auth libraries that persist tokens in localStorage or attach them to any origin, the OAuth password grant and client secrets in browser code, sensitive NgRx / NGXS state in Web Storage, state devtools in production, auth library debug logging, WebAuthn ceremonies without a server challenge, and session replay without masking.
+
+### Patch Changes
+
+- 4fdc384: New package `@ngbastion/eslint-plugin`: NgBastion findings in ESLint 9 and 10, and therefore in VS Code and WebStorm. `configs.recommended` and `configs.strict` follow the NgBastion presets, each rule is an ESLint rule, and all rules share one cross-file analysis per TypeScript program. After an edit only the open file is analyzed, still tracing data through the whole program.
+  
+  `@ngbastion/core` adds `scanProgram()` to analyze an existing `ts.Program` synchronously, `@ngbastion/config` adds `resolveConfigSync()` for presets, and rules can declare `wholeProgram` when they depend on index entries of other files. File lookups by rules are faster.
+- b2a1df6: Fix false positives found while validating NGB051–NGB100 on ten public projects: a verification result returned through a shorthand property counts as used (NGB090), server-sent event streams are not HTML responses (NGB069), and actions owned by the repository's own owner are reported with low severity and confidence instead of as third-party code (NGB093), and `HttpParams` / `URLSearchParams` objects used only as a request body are not URL parameters (NGB017).
+- Updated dependencies [4fdc384]
+  - @ngbastion/plugin-api@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
