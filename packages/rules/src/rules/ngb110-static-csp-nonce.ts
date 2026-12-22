@@ -57,6 +57,8 @@ function inCode(ctx: AnalysisContext): Nonce[] {
     if (m) out.push({ value: m[1]!, where, confidence: 'high', node });
   };
   for (const lit of ctx.index.stringLiterals) {
+    // Imported JSON modules are data (documentation, fixtures), not a policy the application sends.
+    if (lit.getSourceFile().fileName.endsWith('.json')) continue;
     if (lit.text.toLowerCase() === HEADER) {
       const p = lit.parent;
       const value = t.isCallExpression(p) && p.arguments[0] === lit ? p.arguments[1] : t.isPropertyAssignment(p) && p.name === lit ? p.initializer : undefined;

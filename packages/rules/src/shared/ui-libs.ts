@@ -10,10 +10,8 @@ export interface Library {
   globals?: readonly string[];
 }
 
-const typesPackage = (m: string) => `@types/${m.startsWith('@') ? m.slice(1).replace('/', '__') : m}`;
-
 function moduleMatches(module: string, lib: Library): boolean {
-  return lib.modules.some((m) => module === m || module.startsWith(`${m}/`) || module === typesPackage(m));
+  return lib.modules.some((m) => module === m || module.startsWith(`${m}/`));
 }
 
 const isAmbient = (ctx: AnalysisContext, d: ts.Declaration) =>

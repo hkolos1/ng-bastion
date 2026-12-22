@@ -3,7 +3,9 @@ import { defineRule, type RuleFinding } from '@ngbastion/plugin-api';
 import { memberName, relative } from '../shared/common.js';
 import { parseCsp } from '../shared/csp.js';
 import { hostingHeaders, type ObservedHeader } from '../shared/files.js';
+import { objectLiteral, objectProp } from '../shared/http.js';
 import { nginxFiles, walkNginx } from '../shared/nginx.js';
+import { isFalse } from '../shared/packages.js';
 
 /** Headers that show that the file is where the project maintains its security headers. */
 const SECURITY_HEADERS = ['X-Content-Type-Options', 'Referrer-Policy', 'Strict-Transport-Security', 'Permissions-Policy', 'Cross-Origin-Opener-Policy', 'X-XSS-Protection'];
@@ -72,7 +74,12 @@ export const ngb130 = defineRule({
     if (!seen.length || seen.some((s) => (s.header === XFO || s.header === CSP) && framesDenied(s.header, s.h.value))) return [];
     const inCode = ctx.index.calls.some((c) => {
       const name = memberName(ctx, c.expression) ?? c.expression.getText();
-      if (name === 'helmet') return true;
+      if (name === 'helmet') {
+        // Helmet sends both headers unless both are switched off.
+        const options = objectLiteral(ctx, c.arguments[0]);
+        const off = (...keys: string[]) => keys.some((k) => isFalse(ctx, objectProp(ctx, options, k)));
+        return !(off('contentSecurityPolicy') && off('frameguard', 'xFrameOptions'));
+      }
       const [k, v] = c.arguments as unknown as (ts.Expression | undefined)[];
       if (!k || !v || !['setHeader', 'set', 'header', 'append'].includes(name)) return false;
       const header = [XFO, CSP].find((x) => x.toLowerCase() === ctx.symbols.constantString(k)?.toLowerCase());

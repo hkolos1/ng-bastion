@@ -34,4 +34,10 @@ describe('NGB130 missing clickjacking protection', () => {
     expect(await findings('NGB130', firebase(['Cache-Control', 'no-cache']))).toEqual([]);
     expect(await findings('NGB130', { ...MAIN, 'nginx.conf': 'server {\n  # add_header X-Content-Type-Options nosniff;\n  add_header Cache-Control no-store;\n}' })).toEqual([]);
   });
+
+  it('helmet protects unless both of its framing headers are switched off', async () => {
+    const run = (options: string) => findings('NGB130', { ...firebase(['Referrer-Policy', 'no-referrer']), 'src/server.ts': `import helmet from 'helmet';\nexport const h = helmet(${options});` });
+    for (const options of ['', '{ noSniff: false }', '{ frameguard: false }', '{ contentSecurityPolicy: false }']) expect(await run(options), options).toEqual([]);
+    for (const options of ['{ contentSecurityPolicy: false, frameguard: false }', '{ contentSecurityPolicy: false, xFrameOptions: false }']) expect(await run(options), options).toHaveLength(1);
+  });
 });

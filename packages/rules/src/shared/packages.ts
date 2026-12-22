@@ -75,10 +75,10 @@ export function initializerOf(ctx: AnalysisContext, expr: ts.Expression, depth =
   return e;
 }
 
-/** Type of `expr` as `package` + name; `@types/x` counts as `x`. */
+/** Type of `expr` as `package` + name. */
 export function packageType(ctx: AnalysisContext, expr: ts.Expression): PackageExport | undefined {
   const o = ctx.symbols.typeOrigin(expr);
-  return o && { module: o.module.replace(/^@types\//, ''), name: o.name };
+  return o && { module: o.module, name: o.name };
 }
 
 /** Function-valued property: `{ key: () => … }`, `{ key() {} }`, `{ key: handler }`. */
@@ -121,7 +121,7 @@ export function isRequest(ctx: AnalysisContext, e: ts.Expression): boolean {
     if (type.typeName.right.text === 'Request' && exportOf(ctx, type.typeName.left)?.module === 'express') return true;
   }
   const o = packageType(ctx, e);
-  return !!o && ((/^express(-serve-static-core)?$/.test(o.module) && o.name === 'Request') || (o.module === 'node' && ['IncomingMessage', 'Http2ServerRequest'].includes(o.name)));
+  return !!o && ((/^express(-serve-static-core)?$/.test(o.module) && o.name === 'Request') || (/^(node:)?https?2?$/.test(o.module) && ['IncomingMessage', 'Http2ServerRequest'].includes(o.name)));
 }
 
 /**

@@ -55,4 +55,12 @@ export const help = "Example: 'nonce-d29ybGQ=' is a nonce source";`,
       'src/index.html': `<meta http-equiv="Content-Security-Policy-Report-Only" content="script-src 'nonce-d29ybGQ='">`,
     })).toEqual([]);
   });
+
+  it('false-positive regression: policies quoted in imported JSON data', async () => {
+    expect(await findings('NGB110', {
+      'tsconfig.json': JSON.stringify({ compilerOptions: { module: 'ESNext', moduleResolution: 'bundler', resolveJsonModule: true }, include: ['src'] }),
+      'src/main.ts': "import docs from './docs.json';\nexport const text = docs;",
+      'src/docs.json': JSON.stringify({ 'Content-Security-Policy': "script-src 'self' 'nonce-d29ybGQ='" }),
+    })).toEqual([]);
+  });
 });

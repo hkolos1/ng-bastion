@@ -64,6 +64,12 @@ export class Symbols implements SymbolResolver {
   }
 
   private moduleOf(decl: ts.Node): string {
+    // `declare module 'fs' { … }` (@types/node) names the module; its `global { … }` blocks do not.
+    for (let p: ts.Node | undefined = decl.parent; p; p = p.parent) {
+      if (!ts.isModuleDeclaration(p)) continue;
+      if (p.flags & ts.NodeFlags.GlobalAugmentation) break;
+      if (ts.isStringLiteral(p.name)) return p.name.text;
+    }
     const fileName = decl.getSourceFile().fileName;
     return packageOfFile(fileName) ?? fileName;
   }

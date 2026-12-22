@@ -12,8 +12,8 @@ declare const publicKey: string;
 export const gateway = express();
 const Account = mongoose.model('Account', new mongoose.Schema({ email: String, role: String }));
 
-// NGB148: browsers may interpret uploaded files as scripts.
-gateway.use(helmet({ noSniff: false }));
+// NGB148: browsers may interpret uploaded files as scripts, and any site may frame the pages.
+gateway.use(helmet({ noSniff: false, contentSecurityPolicy: false, frameguard: false }));
 
 // NGB147: package.json, server bundles and configuration become downloadable.
 gateway.use(express.static(process.cwd()));
