@@ -3,7 +3,7 @@ import { defineRule, minConfidence, type AnalysisContext, type RuleFinding } fro
 import { constantPrefix, flowEvidence, memberName, sinkStep, strip } from '../shared/common.js';
 import { objectProp } from '../shared/http.js';
 import { responseCall } from '../shared/server.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation } from '../shared/url-guards.js';
 import { pinnedDestination } from './ngb011-untrusted-redirect.js';
 
 interface RedirectSink {
@@ -51,10 +51,10 @@ export const ngb061 = defineRule({
         '`res.redirect(url)` / `res.redirect(302, url)` and `res.location(url)` on Express responses (also untyped `(req, res)` handlers)',
         "`res.setHeader('Location', url)`, `res.set/header/append('Location', url)`, `res.writeHead(302, { Location: url })` on Express / Node responses",
         'Sources: `req.query`, `req.params`, `req.body`, `req.path`, `req.url`, `req.originalUrl`, `req.cookies`',
-        'Not reported: a constant prefix that pins the destination (`/app/…`, `https://host/…`); dominating same-origin / allowlist / relative-path checks (as NGB011)',
+        'Not reported: a constant prefix that pins the destination (`/app/…`, `https://host/…`); dominating same-origin / allowlist / relative-path checks, inline or in a project validator (as NGB011)',
       ],
       limitations: [
-        'Validation in a separate function or middleware that runs before the handler is not seen; a project validator used as a guard lowers confidence to low.',
+        'Validation in middleware that runs before the handler is not seen; a project validator that is not fully understood lowers confidence to low.',
         'Redirect helpers of other server frameworks (Fastify `reply.redirect`, Nest `@Redirect`) are not modeled.',
       ],
       falsePositives: [
@@ -82,7 +82,7 @@ export const ngb061 = defineRule({
       const result = ctx.taint.trace(s.value, { context: 'url' });
       const flow = result.flows.find((f) => f.source.kind !== 'request-header');
       if (!flow) continue;
-      const v = urlValidation(ctx, s.node, valueNames(ctx, s.value, result.names));
+      const v = urlValidation(ctx, s.node, s.value);
       if (v.host === 'strong') continue;
       findings.push({
         node: s.node,

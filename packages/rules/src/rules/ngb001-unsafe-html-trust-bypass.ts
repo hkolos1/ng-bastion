@@ -22,7 +22,7 @@ export const ngb001 = defineRule({
       limitations: [
         'Values coming from component `input()`s or `@Input()`s are reported as unresolved (the parent binding is not followed).',
         'Data flowing through unmodeled libraries is propagated with reduced confidence; data stored in Maps, global state libraries (NgRx, NGXS) or closures is not followed.',
-        'Validation in a separate function (e.g. an allowlist check) is not recognized as sanitization unless configured in `trustedSanitizers`.',
+        'Validation is credited only when it limits the value to a constant allowlist (`ALLOWED.includes(html)`). Host, scheme or pattern checks do not make markup safe; a sanitizing helper must be listed in `trustedSanitizers`.',
       ],
       falsePositives: [
         'HTTP responses from your own trusted CMS are reported (medium confidence). If the backend guarantees sanitized HTML, document an exception with a justification.',

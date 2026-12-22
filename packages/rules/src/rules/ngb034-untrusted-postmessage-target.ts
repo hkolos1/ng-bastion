@@ -3,7 +3,7 @@ import { defineRule, type RuleFinding } from '@ngbastion/plugin-api';
 import { flowEvidence, is, memberName, receiverOf, sinkStep, strip } from '../shared/common.js';
 import { findMessageHandlers, handlerContaining, propMatcher, readCheck } from '../shared/messages.js';
 import { sensitiveValue } from '../shared/sensitivity.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation } from '../shared/url-guards.js';
 
 const ATTACKER = new Set(['url', 'message', 'window-name', 'referrer']);
 
@@ -36,7 +36,7 @@ export const ngb034 = defineRule({
         "`event.source.postMessage(reply, event.origin)` and `{ targetOrigin: e.origin }` inside handlers found like NGB007 (addEventListener, onmessage, HostListener, fromEvent, Renderer2.listen) without a strict origin check that dominates the call",
         "`parent.postMessage(data, new URL(document.referrer).origin)`, `window.opener.postMessage(data, params.get('origin'))` (taint engine)",
         'Severity stays high when the payload is a credential or payment value; otherwise the finding is medium severity',
-        'Strict origin allowlists (`ALLOWED.includes(origin)`, equality with a constant) suppress the finding',
+        'Strict origin allowlists (`ALLOWED.includes(origin)`, equality with a constant, also inside a project validator) suppress the finding',
       ],
       limitations: [
         'Origins stored in fields or services and used later are followed by the taint engine only for modeled sources; a stored `event.origin` from an earlier message is not followed.',
@@ -89,7 +89,7 @@ export const ngb034 = defineRule({
       const result = ctx.taint.trace(origin, { context: 'url' });
       const flow = result.flows.find((f) => ATTACKER.has(f.source.kind));
       if (!flow) continue;
-      if (urlValidation(ctx, call, valueNames(ctx, origin, result.names)).host === 'strong') continue;
+      if (urlValidation(ctx, call, origin).host === 'strong') continue;
       findings.push({
         node: call,
         message: `postMessage() target origin comes from ${flow.source.description}; an attacker chooses where ${payload ? 'the sensitive payload' : 'the message'} is delivered.`,

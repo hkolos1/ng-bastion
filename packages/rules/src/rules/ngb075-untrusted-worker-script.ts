@@ -55,7 +55,7 @@ export const ngb075 = defineRule({
       ],
       limitations: [
         'Blob workers are followed when the Blob and object URL are created inline or in a local `const`.',
-        'Worker URLs validated by an allowlist are still reported (the check is not recognized).',
+        'Only membership in a constant list of worker URLs is credited; worker URLs checked by host or origin are still reported.',
       ],
       falsePositives: [
         'A worker URL chosen from a server response you fully control (configuration API) is reported with medium confidence; pin it to a constant or document an exception.',

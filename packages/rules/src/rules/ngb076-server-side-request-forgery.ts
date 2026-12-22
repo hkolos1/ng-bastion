@@ -1,9 +1,9 @@
 import type * as ts from 'typescript';
-import { defineRule, type AnalysisContext, type RuleFinding } from '@ngbastion/plugin-api';
+import { defineRule, type AnalysisContext, type RuleFinding, type TaintFlow } from '@ngbastion/plugin-api';
 import { hasFixedOrigin } from '../shared/common.js';
 import { objectLiteral, objectProp, urlParts } from '../shared/http.js';
 import { moduleCall, nodeModules } from '../shared/server.js';
-import { urlValidation, valueNames } from '../shared/url-guards.js';
+import { urlValidation, type UrlValidation } from '../shared/url-guards.js';
 import { flowFinding, REQUEST_KINDS, SERVER_SOURCE, taintedFlow, type TaintedValue } from '../shared/server-flow.js';
 
 const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request'];
@@ -25,8 +25,10 @@ function destination(ctx: AnalysisContext, arg: ts.Expression): ts.Expression[] 
   return ['url', 'baseURL', 'host', 'hostname', 'origin', 'prefixUrl'].map((k) => objectProp(ctx, o, k)).filter((x): x is ts.Expression => !!x);
 }
 
+const requestData = (f: TaintFlow) => REQUEST_KINDS.includes(f.source.kind) && SERVER_SOURCE.test(f.source.description);
+
 /** First request-controlled part of the URL, and whether a fixed `https://host/` precedes it. */
-function taintedPart(ctx: AnalysisContext, url: ts.Expression): { tv: TaintedValue; position: 'origin' | 'path'; expr: ts.Expression } | undefined {
+function taintedPart(ctx: AnalysisContext, call: ts.CallExpression, url: ts.Expression): { tv: TaintedValue; position: 'origin' | 'path' } | undefined {
   let prefix = '';
   for (const p of urlParts(ctx, url)) {
     if (p.text !== undefined) {
@@ -34,8 +36,10 @@ function taintedPart(ctx: AnalysisContext, url: ts.Expression): { tv: TaintedVal
       continue;
     }
     if (/[?#]/.test(prefix)) return undefined; // query / fragment values do not choose the destination
-    const tv = taintedFlow(ctx, p.expr, { context: 'url', kinds: REQUEST_KINDS, skip: (f) => !SERVER_SOURCE.test(f.source.description) });
-    if (tv) return { tv, position: hasFixedOrigin(prefix) || /^\/[^/\\]/.test(prefix) ? 'path' : 'origin', expr: p.expr };
+    const tv = taintedFlow(ctx, p.expr, { context: 'url', kinds: REQUEST_KINDS, skip: (f) => !SERVER_SOURCE.test(f.source.description), sink: call });
+    const position = hasFixedOrigin(prefix) || /^\/[^/\\]/.test(prefix) ? 'path' : 'origin';
+    // A validated identifier cannot leave its path segment; a later part may still be tainted.
+    if (tv && !(position === 'path' && urlValidation(ctx, call, p.expr, { relevant: requestData }).segment)) return { tv, position };
     prefix += '';
   }
   return undefined;
@@ -56,14 +60,14 @@ export const ngb076 = defineRule({
       patterns: [
         "`axios.get(req.query.url)`, `got(`${req.body.webhook}`)`, `https.get({ host: req.query.host })`, `fetch(url)` imported from `node-fetch` / `undici` …",
         'Origin control (the request value is first or follows only a scheme) — high; path control after a fixed `https://host/` or `/` — medium',
-        'Recognized validation: host allowlists and same-origin checks dominating the call (as NGB011 / NGB026), `encodeURIComponent()` on path segments, numeric conversion',
+        'Recognized validation: host allowlists and same-origin checks dominating the call (as NGB011 / NGB026), also inside project validators; `encodeURIComponent()`, numeric conversion, identifier patterns or a constant allowlist for path segments',
       ],
       limitations: [
         'Client instances (`axios.create({ baseURL })` then `api.get(path)`) are not followed; only module-level calls are matched.',
         'DNS rebinding and redirects to internal hosts after an allowlisted host are not assessed.',
       ],
       falsePositives: [
-        'Destinations validated by a project function (`if (isAllowed(url))`) are reported with lowered confidence; register the check as an inline allowlist comparison or document an exception.',
+        'Destinations validated by a project function that is not fully understood (library calls, DNS lookups) are reported with low confidence; document an exception.',
       ],
       remediation:
         'Do not let clients choose request destinations. Map an identifier to a configured URL, or parse the value with `new URL()` and compare `hostname` against an allowlist (and block private address ranges after DNS resolution). Encode path segments with `encodeURIComponent()`.',
@@ -92,9 +96,9 @@ export const ngb076 = defineRule({
       }
       if (!label) continue;
       for (const url of destination(ctx, arg)) {
-        const hit = taintedPart(ctx, url);
+        const hit = taintedPart(ctx, call, url);
         if (!hit) continue;
-        const v = urlValidation(ctx, call, valueNames(ctx, hit.expr, hit.tv.result.names));
+        const v: Pick<UrlValidation, 'host' | 'evidence'> = hit.position === 'origin' ? urlValidation(ctx, call, url, { relevant: requestData }) : { evidence: [] };
         if (v.host === 'strong') break;
         const f = flowFinding(ctx, call, hit.tv, `${label} destination`,
           hit.position === 'origin'

@@ -37,7 +37,7 @@ export const ngb078 = defineRule({
         'Allowlist checks are not recognized; validated values are still reported (document an exception).',
       ],
       falsePositives: [
-        'Values validated against a strict allowlist before reaching the command are reported; prefer `execFile()` with an argument array so the check is not needed.',
+        'Values validated by anything other than a constant allowlist (`COMMANDS.includes(x)`) before reaching the command are reported; prefer `execFile()` with an argument array so the check is not needed.',
       ],
       remediation:
         'Do not build shell command lines from request data. Use `execFile()` / `spawn()` with a fixed program and an argument array (no `shell: true`), validate each argument against an allowlist or strict pattern, and pass `--` before user-supplied operands.',

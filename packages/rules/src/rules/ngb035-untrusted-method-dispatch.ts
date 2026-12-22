@@ -1,6 +1,7 @@
 import type * as ts from 'typescript';
 import { defineRule, type AnalysisContext, type RuleFinding } from '@ngbastion/plugin-api';
 import { flowEvidence, sinkStep, strip } from '../shared/common.js';
+import { exactlyAllowed } from '../shared/url-guards.js';
 import { isGlobalObject } from './ngb028-sensitive-global-objects.js';
 
 const ATTACKER = new Set(['url', 'message', 'window-name', 'referrer']);
@@ -29,7 +30,7 @@ export const ngb035 = defineRule({
       patterns: [
         '`obj[key](…)`, `obj[key].call(…)`, `obj[key].apply(…)` where `key` is traced (taint engine) to `MessageEvent.data`, ActivatedRoute / `location` values, `window.name` or `document.referrer`',
         'High severity on `window` / `globalThis` / `this`; medium on handler maps',
-        "Recognized allowlists guarding the call: `Object.hasOwn(map, key)`, `map.hasOwnProperty(key)`, `ALLOWED.includes(key)`, `set.has(key)`, comparisons with string literals",
+        "Recognized allowlists guarding the call: `Object.hasOwn(map, key)`, `map.hasOwnProperty(key)`, `ALLOWED.includes(key)`, `set.has(key)`, comparisons with string literals, or a key limited to a constant list where it is computed (`LIST.includes(k) ? k : 'close'`)",
       ],
       limitations: [
         'Dispatch through `Map.get(key)` is not reported (Maps have no prototype keys); only computed member calls are.',
@@ -65,7 +66,7 @@ window.addEventListener('message', (e) => {
       if (ctx.symbols.constantString(key) !== undefined || t.isNumericLiteral(key)) continue;
       const result = ctx.taint.trace(key, { context: 'generic' });
       const flow = result.flows.find((f) => ATTACKER.has(f.source.kind));
-      if (!flow || allowlisted(ctx, call, strip(ctx, key).getText())) continue;
+      if (!flow || allowlisted(ctx, call, strip(ctx, key).getText()) || exactlyAllowed(ctx, call, key, { context: 'generic', relevant: (f) => ATTACKER.has(f.source.kind) })) continue;
       const recv = strip(ctx, target.expression);
       const broad = recv.kind === t.SyntaxKind.ThisKeyword || isGlobalObject(ctx, recv);
       findings.push({
