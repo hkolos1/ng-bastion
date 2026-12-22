@@ -1,7 +1,7 @@
 import type { AnalysisLimits, NgBastionConfig, RuleLevel } from './types.js';
 
 /** Must match `builtinRules` in @ngbastion/rules (asserted by its registry test). */
-export const BUILTIN_RULE_IDS = Array.from({ length: 100 }, (_, i) => `NGB${String(i + 1).padStart(3, '0')}`);
+export const BUILTIN_RULE_IDS = Array.from({ length: 150 }, (_, i) => `NGB${String(i + 1).padStart(3, '0')}`);
 
 export const DEFAULT_LIMITS: AnalysisLimits = {
   maxDepth: 40,
