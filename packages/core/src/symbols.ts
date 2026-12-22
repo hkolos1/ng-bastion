@@ -186,6 +186,11 @@ export class Symbols implements SymbolResolver {
    * checker cannot infer it (e.g. `inject(Service)` while `@angular/core` is unresolved).
    */
   declaredClass(expression: ts.Expression): ts.ClassDeclaration | undefined {
+    return this.declaredClassOf(this.declarationOf(expression));
+  }
+
+  /** Same as `declaredClass`, starting from the declaration of a parameter, property or variable. */
+  declaredClassOf(decl: ts.Declaration | undefined): ts.ClassDeclaration | undefined {
     const classOf = (id: ts.Node | undefined) => {
       const d = id && this.symbolAt(id)?.declarations?.[0];
       return d && ts.isClassDeclaration(d) && this.isProjectNode(d) ? d : undefined;
@@ -197,7 +202,6 @@ export class Symbols implements SymbolResolver {
       if (ts.isNewExpression(e)) return classOf(e.expression);
       return undefined;
     };
-    const decl = this.declarationOf(expression);
     if (!decl) return undefined;
     if (ts.isParameter(decl) || ts.isPropertyDeclaration(decl) || ts.isVariableDeclaration(decl)) {
       if (decl.type && ts.isTypeReferenceNode(decl.type)) {
@@ -217,6 +221,11 @@ export class Symbols implements SymbolResolver {
       const cls = this.declaredClass(c.expression);
       decl = cls?.members.find((m) => m.name && ts.isIdentifier(m.name) && m.name.text === c.name.text);
     }
+    return this.functionOf(decl);
+  }
+
+  /** Function-like node behind a project declaration (function, method, or a variable / property holding one). */
+  functionOf(decl: ts.Declaration | undefined): ts.SignatureDeclaration | undefined {
     if (!decl || !this.isProjectNode(decl)) return undefined;
     if (isFunctionLike(decl)) return decl;
     if ((ts.isVariableDeclaration(decl) || ts.isPropertyDeclaration(decl) || ts.isPropertyAssignment(decl)) && decl.initializer) {

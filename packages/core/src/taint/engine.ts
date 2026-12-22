@@ -4,6 +4,7 @@ import {
   confidenceRank,
   type OriginNote,
   type SinkContext,
+  type SourceLocation,
   type TaintAnalyzer,
   type TaintFlow,
   type TaintResult,
@@ -15,41 +16,12 @@ import type { AnalysisLimits } from '@ngbastion/config';
 import type { Index } from '../code-index.js';
 import type { Flow } from '../flow.js';
 import { originIs, type Symbols } from '../symbols.js';
-import type { TemplateUserInput } from '../templates.js';
+import type { TemplateModel, TemplateUserInput } from '../templates.js';
 import { locationOf, memberName, memberObject, nameOf, returnExpressions, shortText, skipOuter } from '../util.js';
+import { EMPTY_ENV, Env, isTemplateValue, refLocation, type Arg, type Mode, type Path, type Ref } from './model.js';
 import { matchMemberSource, matchObservableSource, matchSource, type SourceMatch } from './sources.js';
-
-type Mode = 'value' | 'emitted';
-
-type Binding =
-  | { kind: 'expr'; exprs: ts.Expression[]; env: Env; mode: Mode }
-  | { kind: 'emitted'; obs: ts.Expression; upto: number | undefined; env: Env };
-
-let envIds = 0;
-/** Environment with no parameter bindings. Shared so equivalent visits deduplicate. */
-class Env {
-  readonly id = ++envIds;
-  readonly bindings = new Map<ts.ParameterDeclaration, Binding>();
-  constructor(readonly parent?: Env) {}
-  lookup(p: ts.ParameterDeclaration): Binding | undefined {
-    for (let e: Env | undefined = this as Env; e; e = e.parent) {  
-      const b = e.bindings.get(p);
-      if (b) return b;
-    }
-    return undefined;
-  }
-}
-
-const EMPTY_ENV = new Env();
-
-interface Path {
-  step?: TraceStep;
-  approx?: string;
-  parent?: Path;
-  depth: number;
-  hops: number;
-  file: string;
-}
+import { TemplateIndex } from './template-index.js';
+import { TemplateValues } from './template-values.js';
 
 interface TraceState {
   context: SinkContext;
@@ -92,6 +64,12 @@ const NODE_PATH_FUNCTIONS = new Set(['join', 'resolve', 'normalize', 'relative',
 const GLOBAL_PASSTHROUGH = new Set(['String', 'decodeURIComponent', 'decodeURI', 'atob', 'btoa', 'unescape', 'structuredClone']);
 const NUMERIC = new Set(['Number', 'parseInt', 'parseFloat', 'Boolean', 'isNaN', 'isFinite']);
 
+interface SignalInfo {
+  factory: string;
+  init: ts.CallExpression;
+  sym: ts.Symbol;
+}
+
 export interface TaintStats {
   traces: number;
   truncated: number;
@@ -112,6 +90,7 @@ export class TaintEngine implements TaintAnalyzer {
   private readonly cache = new Map<string, TaintResult>();
   private state!: TraceState;
   private readonly deadline: number;
+  private readonly templates: TemplateValues;
   readonly stats: TaintStats = { traces: 0, truncated: 0, unsupported: new Map(), timedOut: false };
 
   constructor(
@@ -119,11 +98,12 @@ export class TaintEngine implements TaintAnalyzer {
     private readonly index: Index,
     private readonly flow: Flow,
     private readonly limits: AnalysisLimits,
-    private readonly templateInput: Map<ts.ClassDeclaration, TemplateUserInput>,
+    templates: { models: TemplateModel[]; userInput: Map<ts.ClassDeclaration, TemplateUserInput> },
     private readonly trustedSanitizers: string[] = [],
     startedAt = Date.now(),
   ) {
     this.deadline = startedAt + limits.maxTimeMs;
+    this.templates = new TemplateValues(this, symbols, new TemplateIndex(templates.models, index, symbols), templates.userInput, limits.maxCallSites);
   }
 
   sourceOf(expression: ts.Expression): TaintSource | undefined {
@@ -160,19 +140,26 @@ export class TaintEngine implements TaintAnalyzer {
 
   // ---------------------------------------------------------------- leaves
 
-  private extend(path: Path, kind: TraceStepKind, node: ts.Node, description: string, symbol?: string): Path {
-    const file = node.getSourceFile().fileName;
-    const step: TraceStep = { kind, location: locationOf(node), description, ...(symbol ? { symbol } : {}) };
+  // Members without `private` are shared with the template evaluator (template-values.ts).
+
+  extend(path: Path, kind: TraceStepKind, at: Ref, description: string, symbol?: string): Path {
+    const location = refLocation(at);
+    const { file } = location;
+    const step: TraceStep = { kind, location, description, ...(symbol ? { symbol } : {}) };
     return { step, parent: path, depth: path.depth + 1, hops: path.hops + (file !== path.file ? 1 : 0), file };
   }
 
-  private approx(path: Path, reason: string): Path {
+  approx(path: Path, reason: string): Path {
     return { ...path, approx: reason, parent: path, step: undefined } as Path;
   }
 
   private addSource(match: SourceMatch, node: ts.Node, path: Path) {
+    this.addSourceAt(match, locationOf(node), path, node);
+  }
+
+  /** Template-originated sources have a location outside the TypeScript AST. */
+  addSourceAt(match: SourceMatch, location: SourceLocation, path: Path, node: ts.Node) {
     const s = this.state;
-    const location = locationOf(node);
     const key = `${location.file}:${location.line}:${location.column}:${match.kind}`;
     if (s.flowKeys.has(key)) return;
     if (s.flows.length >= this.limits.maxPathsPerSink) {
@@ -197,26 +184,31 @@ export class TaintEngine implements TaintAnalyzer {
     });
   }
 
-  private unresolved(reason: string, node: ts.Node) {
-    if (this.state.unresolved.length < 20) this.state.unresolved.push({ reason, location: locationOf(node) });
+  unresolved(reason: string, at: Ref) {
+    if (this.state.unresolved.length < 20) this.state.unresolved.push({ reason, location: refLocation(at) });
   }
 
-  private constant(value?: string) {
+  truncate() {
+    this.state.truncated = true;
+  }
+
+  constant(value?: string) {
     this.state.constantLeaves++;
     if (value !== undefined && this.state.constants.length < 20) this.state.constants.push(value);
   }
 
   private readonly unsupportedNodes = new Set<string>();
-  private unsupported(what: string, node: ts.Node) {
-    const key = nodeKey(node);
+  unsupported(what: string, at: Ref) {
+    const { file, line, column } = refLocation(at);
+    const key = `${file}:${line}:${column}:${what}`;
     if (!this.unsupportedNodes.has(key)) {
       this.unsupportedNodes.add(key);
       this.stats.unsupported.set(what, (this.stats.unsupported.get(what) ?? 0) + 1);
     }
-    this.unresolved(`unsupported: ${what}`, node);
+    this.unresolved(`unsupported: ${what}`, at);
   }
 
-  private budget(node: ts.Node, path: Path, key: string): boolean {
+  budget(path: Path, key: string): boolean {
     const s = this.state;
     if (s.explored.has(key)) return false;
     s.explored.add(key);
@@ -229,7 +221,6 @@ export class TaintEngine implements TaintAnalyzer {
       s.truncated = true;
       return false;
     }
-    void node;
     return true;
   }
 
@@ -238,11 +229,16 @@ export class TaintEngine implements TaintAnalyzer {
     else this.visitEmitted(expr, env, path, undefined);
   }
 
+  visitArg(arg: Arg, env: Env, path: Path, mode: Mode) {
+    if (isTemplateValue(arg)) this.templates.visit(arg, path, mode);
+    else this.visitAny(arg, env, path, mode);
+  }
+
   // ---------------------------------------------------------------- values
 
   private visit(expression: ts.Expression, env: Env, path: Path): void {
     const e = skipOuter(expression);
-    if (!this.budget(e, path, `v:${nodeKey(e)}:${env.id}`)) return;
+    if (!this.budget(path, `v:${nodeKey(e)}:${env.id}`)) return;
 
     const src = matchSource(e, this.symbols);
     if (src) return this.addSource(src, e, path);
@@ -342,11 +338,11 @@ export class TaintEngine implements TaintAnalyzer {
     this.visitDeclaration(decl, sym, id, env, path, mode);
   }
 
-  private addName(name: string) {
+  addName(name: string) {
     if (this.state.names.size < 60) this.state.names.add(name);
   }
 
-  private visitDeclaration(decl: ts.Declaration, sym: ts.Symbol, ref: ts.Node, env: Env, path: Path, mode: Mode) {
+  visitDeclaration(decl: ts.Declaration, sym: ts.Symbol, ref: Ref, env: Env, path: Path, mode: Mode) {
     const name = sym.name;
     if (!this.symbols.isProjectNode(decl)) {
       if (mode === 'emitted') return this.unresolved(`external observable '${name}'`, ref);
@@ -385,10 +381,18 @@ export class TaintEngine implements TaintAnalyzer {
       if (ts.isEnumMember(decl) && decl.initializer) return this.visit(decl.initializer, env, path);
       return this.constant();
     }
+    if (ts.isSetAccessorDeclaration(decl)) {
+      const getter = sym.declarations?.find(ts.isGetAccessorDeclaration);
+      return getter ? this.visitProperty(getter, sym, ref, path, mode) : this.unresolved(`'${name}' has no getter`, ref);
+    }
     this.unsupported(`declaration kind ${ts.SyntaxKind[decl.kind]}`, ref);
   }
 
-  private visitProperty(decl: ts.Declaration, sym: ts.Symbol, ref: ts.Node, path: Path, mode: Mode) {
+  hasWrites(sym: ts.Symbol): boolean {
+    return this.index.writesTo(sym).length > 0;
+  }
+
+  private visitProperty(decl: ts.Declaration, sym: ts.Symbol, ref: Ref, path: Path, mode: Mode) {
     const name = sym.name;
     const env = EMPTY_ENV;
     const p = this.extend(path, 'property', ref, `read from property '${name}'`, name);
@@ -410,29 +414,16 @@ export class TaintEngine implements TaintAnalyzer {
       this.visitAny(rhs, env, this.extend(p, 'assignment', rhs.parent, `assigned to property '${name}'`, name), mode);
     }
     if (mode === 'emitted') found = this.visitSubjectWrites(sym, p) || found;
-    const cls = decl.parent && ts.isClassDeclaration(decl.parent) ? decl.parent : undefined;
-    const fromTemplate = cls && this.templateInput.get(cls)?.properties.get(name);
-    for (const loc of fromTemplate ?? []) {
+    found = this.templates.visitWrites(sym, p, mode) || found;
+    // `@Input()` fields; inputs declared as accessors reach the field through the setter parameter.
+    if (ts.isPropertyDeclaration(decl) && ts.isClassDeclaration(decl.parent) && this.templates.index.inputOf(decl.parent, name)) {
       found = true;
-      const step: TraceStep = { kind: 'template', location: loc, description: `bound to user input in the template of ${cls!.name?.text ?? 'component'}`, symbol: name };
-      this.addSourceAt({ kind: 'user-input', description: `template user input → '${name}'`, trust: 'medium' }, loc, { step, parent: p, depth: p.depth + 1, hops: p.hops, file: loc.file }, decl);
+      this.templates.visitInput(decl.parent, name, decl, p, mode);
     }
     if (!found) {
       this.unresolved(ts.isPropertySignature(decl)
         ? `property '${name}' is declared on an interface/type; its values are not tracked`
         : `property '${name}' has no visible assignment`, ref);
-    }
-  }
-
-  /** Template-originated sources have a location outside the TypeScript AST. */
-  private addSourceAt(match: SourceMatch, loc: TraceStep['location'], path: Path, node: ts.Node) {
-    const before = this.state.flows.length;
-    this.addSource(match, node, path);
-    const flow = this.state.flows[before];
-    if (flow) {
-      flow.source.location = loc;
-      flow.steps[0] = { kind: 'source', location: loc, description: match.description };
-      flow.steps = flow.steps.filter((st, i) => i === 0 || !sameLoc(st, flow.steps[0]!));
     }
   }
 
@@ -474,6 +465,7 @@ export class TaintEngine implements TaintAnalyzer {
     // `location.origin` / `.host` / `.protocol` are the application's own origin, not attacker-controlled URL parts.
     if (name && ORIGIN_PARTS.has(name) && originIs(this.symbols.typeOrigin(e.expression), 'dom', 'Location')) return this.constant();
     if (name) this.addName(name);
+    if (name === 'currentValue' && mode === 'value' && this.visitChange(e, path)) return;
     let sym = this.symbols.symbolAt(e);
     let decl = sym?.valueDeclaration ?? sym?.declarations?.[0];
     if (!sym && name) {
@@ -506,6 +498,18 @@ export class TaintEngine implements TaintAnalyzer {
     this.visit(e.expression, env, p); // container taint flows to its fields
   }
 
+  /** `changes['html'].currentValue` in `ngOnChanges(changes)`: the bound input. */
+  private visitChange(e: ts.PropertyAccessExpression | ts.ElementAccessExpression, path: Path): boolean {
+    const input = memberName(e.expression);
+    const changes = memberObject(e.expression);
+    const param = input && changes && this.symbols.declarationOf(changes);
+    if (!param || !ts.isParameter(param) || nameOf(param.parent) !== 'ngOnChanges' || !ts.isClassDeclaration(param.parent.parent)) return false;
+    const cls = param.parent.parent;
+    if (!this.templates.index.inputOf(cls, input)) return false;
+    this.templates.visitInput(cls, input, e, this.extend(path, 'property', e, `new value of input '${input}'`, input), 'value');
+    return true;
+  }
+
   // ---------------------------------------------------------------- parameters & callbacks
 
   private visitParameter(param: ts.ParameterDeclaration, env: Env, path: Path, mode: Mode) {
@@ -513,7 +517,9 @@ export class TaintEngine implements TaintAnalyzer {
     const bound = env.lookup(param);
     if (bound) {
       if (bound.kind === 'expr') {
-        for (const x of bound.exprs) this.visitAny(x, bound.env, this.extend(path, 'argument', x, `passed as '${pname}'`, pname), mode);
+        for (const x of bound.exprs) {
+          this.visitArg(x, bound.env, this.extend(path, 'argument', isTemplateValue(x) ? this.templates.locate(x) : x, `passed as '${pname}'`, pname), mode);
+        }
         if (!bound.exprs.length) this.constant();
       } else {
         this.visitEmittedValue(bound.obs, bound.env, path, bound.upto, mode, param);
@@ -541,13 +547,19 @@ export class TaintEngine implements TaintAnalyzer {
     }
     for (const use of this.index.callbackUses(fn)) found = this.callbackContext(use.call, idx, env, path, mode, param) || found;
 
-    const cls = ts.isMethodDeclaration(fn) && ts.isClassDeclaration(fn.parent) ? fn.parent : undefined;
-    for (const t of (cls && this.templateInput.get(cls)?.methodArgs.get(fnName)) ?? []) {
-      if (t.argIndex !== idx) continue;
-      found = true;
-      const step: TraceStep = { kind: 'template', location: t.location, description: `template passes user input to ${fnName}()`, symbol: pname };
-      this.addSourceAt({ kind: 'user-input', description: `template user input → ${fnName}()`, trust: 'medium' }, t.location, { step, parent: path, depth: path.depth + 1, hops: path.hops, file: t.location.file }, param);
-    }
+    // `@Input() set html(value)`, and assignments to any other setter.
+    if (ts.isSetAccessorDeclaration(fn)) {
+      const prop = this.symbols.checker.getSymbolAtLocation(fn.name);
+      for (const rhs of (prop && this.index.writesTo(prop)) ?? []) {
+        found = true;
+        this.visitAny(rhs, EMPTY_ENV, this.extend(path, 'assignment', rhs.parent, `assigned to property '${fnName}'`, fnName), mode);
+      }
+      if (ts.isClassDeclaration(fn.parent) && this.templates.index.inputOf(fn.parent, fnName)) {
+        found = true;
+        this.templates.visitInput(fn.parent, fnName, param, path, mode);
+      }
+      if (prop && this.templates.visitWrites(prop, path, mode)) found = true;
+    } else if (nameOf(fn)) found = this.templates.visitCallers(fn, fnName, idx, !!param.dotDotDotToken, param, path, mode) || found;
 
     const calls = this.index.callsTo(fn);
     if (calls.length > this.limits.maxCallSites) this.state.truncated = true;
@@ -661,7 +673,7 @@ export class TaintEngine implements TaintAnalyzer {
           return this.visit(arg0, env, this.extend(path, 'transform', call, `transformed by JSON.${name}()`));
         }
         if (ro.name === 'Math') return this.constant();
-        if (ro.name === 'Promise' && name === 'resolve' && arg0) return this.visit(arg0, env, path);
+        if ((ro.name === 'Promise' || ro.name === 'PromiseConstructor') && name === 'resolve' && arg0) return this.visit(arg0, env, path);
         if ((ro.name === 'ObjectConstructor' || ro.name === 'Object') && ['assign', 'values', 'entries', 'freeze', 'fromEntries'].includes(name)) {
           const p = this.approx(path, `Object.${name}() (field-insensitive)`);
           for (const a of call.arguments) this.visit(a, env, p);
@@ -742,7 +754,20 @@ export class TaintEngine implements TaintAnalyzer {
     this.unresolved(`constructed value new ${shortText(e.expression, 30)}()`, e);
   }
 
-  private visitReturns(fn: ts.SignatureDeclaration, args: ts.Expression[][], env: Env, path: Path, mode: Mode) {
+  /** Input `transform` function applied to a bound value. */
+  visitTransform(transform: ts.Expression, value: Arg, path: Path) {
+    const name = shortText(transform, 30);
+    const imported = ts.isIdentifier(skipOuter(transform)) ? this.symbols.importOrigin(skipOuter(transform) as ts.Identifier) : undefined;
+    if (imported?.module === '@angular/core' && ['booleanAttribute', 'numberAttribute'].includes(imported.name)) return this.constant();
+    const p = this.extend(path, 'transform', transform, 'input transform');
+    const fn = this.flow.resolveFunction(transform);
+    if (!fn) return this.visitArg(value, EMPTY_ENV, this.approx(p, `unmodeled input transform ${name}`), 'value');
+    const trusted = this.trustedSanitizer(fn);
+    if (trusted) return this.sanitizedBy(trusted, transform);
+    this.visitReturns(fn, [[value]], EMPTY_ENV, p, 'value');
+  }
+
+  visitReturns(fn: ts.SignatureDeclaration, args: Arg[][], env: Env, path: Path, mode: Mode) {
     const lexical = ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) ? env : undefined;
     // Parameterless callees add no bindings: reuse the environment so equivalent visits deduplicate.
     const callee = fn.parameters.length ? new Env(lexical) : (lexical ?? EMPTY_ENV);
@@ -780,25 +805,36 @@ export class TaintEngine implements TaintAnalyzer {
       // Keeps `:` and `/`, so `javascript:` URLs pass; not an HTML escape either.
       return { description: 'encodeURI()', contexts: [], partial: 'URL-encoded (encodeURI) but not HTML-escaped or scheme-validated' };
     }
-    if (info.declaration && this.trustedSanitizers.length) {
-      const fnName = nameOf(info.declaration) ?? (ts.isVariableDeclaration(info.declaration.parent) ? nameOf(info.declaration.parent) : undefined);
-      const file = info.declaration.getSourceFile().fileName.replace(/\\/g, '/');
-      const trusted = this.trustedSanitizers.some((t) => {
-        const [f, n] = t.includes('#') ? t.split('#') as [string, string] : [undefined, t];
-        return n === fnName && (!f || file.endsWith(f.replace(/^\.\//, '')));
-      });
-      if (trusted) return { description: `trusted sanitizer ${fnName}() (configured)`, contexts: ['html', 'url', 'resource-url', 'script', 'code'] };
-    }
-    return undefined;
+    const trusted = info.declaration && this.trustedSanitizer(info.declaration);
+    return trusted ? { description: trusted, contexts: ['html', 'url', 'resource-url', 'script', 'code'] } : undefined;
+  }
+
+  /** Description of the sanitizer when `trustedSanitizers` names this function. */
+  trustedSanitizer(fn: ts.SignatureDeclaration): string | undefined {
+    if (!this.trustedSanitizers.length) return undefined;
+    const fnName = nameOf(fn) ?? (ts.isVariableDeclaration(fn.parent) ? nameOf(fn.parent) : undefined);
+    const file = fn.getSourceFile().fileName.replace(/\\/g, '/');
+    const trusted = this.trustedSanitizers.some((t) => {
+      const [f, n] = t.includes('#') ? t.split('#') as [string, string] : [undefined, t];
+      return n === fnName && (!f || file.endsWith(f.replace(/^\.\//, '')));
+    });
+    return trusted ? `trusted sanitizer ${fnName}() (configured)` : undefined;
+  }
+
+  /** A trusted sanitizer covers every context except `generic`. */
+  sanitizedBy(description: string, at: Ref) {
+    this.state.sanitized.push({ reason: description, location: refLocation(at) });
   }
 
   // ---------------------------------------------------------------- signals
 
-  private signalDeclaration(expr: ts.Expression, depth = 0): { factory: string; init: ts.CallExpression; sym: ts.Symbol } | undefined {
-    if (depth > 5) return undefined;
+  private signalDeclaration(expr: ts.Expression, depth = 0): SignalInfo | undefined {
     const e = skipOuter(expr);
-    if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e)) return undefined;
-    const sym = this.symbols.symbolAt(e);
+    if (depth > 5 || (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e))) return undefined;
+    return this.signalOf(this.symbols.symbolAt(e), depth);
+  }
+
+  signalOf(sym: ts.Symbol | undefined, depth = 0): SignalInfo | undefined {
     const decl = sym?.valueDeclaration;
     if (!sym || !decl || !(ts.isPropertyDeclaration(decl) || ts.isVariableDeclaration(decl)) || !decl.initializer) return undefined;
     const init = skipOuter(decl.initializer);
@@ -818,22 +854,54 @@ export class TaintEngine implements TaintAnalyzer {
   private visitSignal(expr: ts.Expression, env: Env, path: Path) {
     const sig = this.signalDeclaration(expr);
     if (!sig) return this.unresolved('signal declaration not found', expr);
-    const { factory, init, sym } = sig;
-    const p = this.extend(path, 'signal', expr, `read from signal '${sym.name}'`, sym.name);
+    this.visitSignalOf(sig, expr, path);
+  }
+
+  /** `set()` / `update()` calls and template writes. */
+  private visitSignalWrites(sym: ts.Symbol, p: Path): boolean {
+    let found = false;
+    for (const c of this.index.methodCallsOn(sym)) {
+      const m = memberName(c.expression);
+      if (m === 'set' && c.arguments[0]) {
+        found = true;
+        this.visit(c.arguments[0], EMPTY_ENV, this.extend(p, 'signal', c, `written via ${sym.name}.set()`));
+      }
+      const fn = m === 'update' && c.arguments[0] ? this.flow.resolveFunction(c.arguments[0]) : undefined;
+      for (const r of fn ? returnExpressions(fn) : []) {
+        found = true;
+        this.visit(r, EMPTY_ENV, this.extend(p, 'signal', c, `written via ${sym.name}.update()`));
+      }
+    }
+    found = this.templates.visitPushes(sym, ['set'], p) || found;
+    return this.templates.visitWrites(sym, p, 'value') || found;
+  }
+
+  /** Values a child component emits through an output member (`output()`, `EventEmitter`, `model()`). */
+  visitOutputMember(member: ts.PropertyDeclaration, path: Path) {
+    const sym = this.symbols.checker.getSymbolAtLocation(member.name);
+    const init = member.initializer && skipOuter(member.initializer);
+    if (!sym || !init) return this.unresolved(`output '${nameOf(member) ?? '?'}' is not modeled`, member);
+    if (!this.budget(path, `o:${nodeKey(member)}`)) return;
+    let found: boolean;
+    if (this.signalOf(sym)) found = this.visitSignalWrites(sym, path);
+    else {
+      const factory = ts.isCallExpression(init) && ts.isIdentifier(skipOuter(init.expression)) ? (skipOuter(init.expression) as ts.Identifier).text : undefined;
+      if (factory === 'outputFromObservable' && ts.isCallExpression(init) && init.arguments[0]) return this.visitEmitted(init.arguments[0], EMPTY_ENV, path, undefined);
+      if (factory !== 'output' && !ts.isNewExpression(init)) return this.visitEmitted(init, EMPTY_ENV, path, undefined);
+      found = this.visitPushed(sym, path);
+    }
+    if (!found) this.unresolved(`output '${sym.name}' has no visible emit()`, member);
+  }
+
+  visitSignalOf({ factory, init, sym }: SignalInfo, ref: Ref, path: Path) {
+    const p = this.extend(path, 'signal', ref, `read from signal '${sym.name}'`, sym.name);
     const fresh = EMPTY_ENV;
     const a0 = init.arguments[0];
     switch (factory) {
       case 'signal':
         if (a0) this.visit(a0, fresh, p);
         else this.constant();
-        for (const c of this.index.methodCallsOn(sym)) {
-          const m = memberName(c.expression);
-          if (m === 'set' && c.arguments[0]) this.visit(c.arguments[0], EMPTY_ENV, this.extend(p, 'signal', c, `written via ${sym.name}.set()`));
-          if (m === 'update' && c.arguments[0]) {
-            const fn = this.flow.resolveFunction(c.arguments[0]);
-            if (fn) for (const r of returnExpressions(fn)) this.visit(r, EMPTY_ENV, this.extend(p, 'signal', c, `written via ${sym.name}.update()`));
-          }
-        }
+        this.visitSignalWrites(sym, p);
         return;
       case 'computed':
       case 'linkedSignal': {
@@ -843,6 +911,7 @@ export class TaintEngine implements TaintAnalyzer {
         const fn = fnArg && this.flow.resolveFunction(ts.isPropertyAssignment(fnArg) ? fnArg.initializer : fnArg as ts.Expression);
         if (!fn) return this.unresolved(`${factory}() computation not resolved`, init);
         for (const r of returnExpressions(fn)) this.visit(r, fresh, this.extend(p, 'signal', r, `computed in ${sym.name}`));
+        if (factory === 'linkedSignal') this.visitSignalWrites(sym, p);
         return;
       }
       case 'toSignal': {
@@ -852,8 +921,13 @@ export class TaintEngine implements TaintAnalyzer {
         if (initial && ts.isPropertyAssignment(initial)) this.visit(initial.initializer, fresh, p);
         return;
       }
-      default:
-        this.unresolved(`signal '${sym.name}' is a component ${factory.split('.')[0]}(); its value is supplied by the parent binding`, expr);
+      default: { // input(), input.required(), model(), model.required()
+        if (a0 && !factory.endsWith('.required')) this.visit(a0, fresh, p);
+        if (factory.startsWith('model')) this.visitSignalWrites(sym, p);
+        const decl = sym.valueDeclaration!;
+        if (ts.isClassDeclaration(decl.parent)) this.templates.visitInput(decl.parent, sym.name, decl, p, 'value');
+        else this.unresolved(`signal '${sym.name}' is a component ${factory.split('.')[0]}() outside a class`, ref);
+      }
     }
   }
 
@@ -870,6 +944,12 @@ export class TaintEngine implements TaintAnalyzer {
       found = true;
       this.visit(init.arguments[0], EMPTY_ENV, path);
     }
+    return this.visitPushed(sym, path) || found;
+  }
+
+  /** `next()` / `emit()` arguments, from code and from templates. */
+  private visitPushed(sym: ts.Symbol, path: Path): boolean {
+    let found = this.templates.visitPushes(sym, ['emit', 'next'], path);
     for (const c of this.index.methodCallsOn(sym)) {
       const m = memberName(c.expression);
       if ((m === 'next' || m === 'emit') && c.arguments[0]) {
@@ -882,7 +962,7 @@ export class TaintEngine implements TaintAnalyzer {
 
   private visitEmitted(obs: ts.Expression, env: Env, path: Path, upto: number | undefined): void {
     const e = skipOuter(obs);
-    if (!this.budget(e, path, `e:${nodeKey(e)}:${upto ?? 'all'}:${env.id}`)) return;
+    if (!this.budget(path, `e:${nodeKey(e)}:${upto ?? 'all'}:${env.id}`)) return;
     const src = matchObservableSource(e, this.symbols);
     if (src) return this.addSource(src, e, path);
 

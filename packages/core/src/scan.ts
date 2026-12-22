@@ -268,9 +268,9 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     const index = new Index(sourceFiles, symbols);
     const flow = new Flow(symbols);
     const report = (d: AnalysisDiagnostic) => diagnostics.push({ ...d, project: target.name, ...(d.file ? { file: rel(d.file) } : {}) });
-    const { templates, userInput } = extractTemplates(index.classes, symbols, readFile, report);
+    const { templates, userInput, models } = extractTemplates(index.classes, symbols, readFile, report);
     templatesAnalyzed += templates.length;
-    const engine = new TaintEngine(symbols, index, flow, config.limits, userInput, config.trustedSanitizers, Date.now());
+    const engine = new TaintEngine(symbols, index, flow, config.limits, { models, userInput }, config.trustedSanitizers, Date.now());
     summaries.push({ name: target.name, root: rel(target.root) || '.', kind: target.kind, files: sourceFiles.length, templates: templates.length });
 
     const project = {

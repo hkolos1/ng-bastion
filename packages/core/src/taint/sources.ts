@@ -9,11 +9,11 @@ export interface SourceMatch {
   trust: Confidence;
 }
 
-const ROUTER = '@angular/router';
-const FORMS = '@angular/forms';
+export const ROUTER = '@angular/router';
+export const FORMS = '@angular/forms';
 const LOCATION_PROPS = new Set(['href', 'search', 'hash', 'pathname']);
-const ROUTE_CONTAINERS = new Set(['queryParams', 'params', 'queryParamMap', 'paramMap']);
-const FORM_TYPES = ['FormControl', 'FormGroup', 'FormArray', 'AbstractControl', 'UntypedFormControl', 'UntypedFormGroup', 'FormRecord', 'NgModel', 'NgControl'];
+export const ROUTE_CONTAINERS = new Set(['queryParams', 'params', 'queryParamMap', 'paramMap']);
+export const FORM_TYPES = ['FormControl', 'FormGroup', 'FormArray', 'AbstractControl', 'UntypedFormControl', 'UntypedFormGroup', 'FormRecord', 'NgModel', 'NgControl'];
 
 /** ActivatedRoute / ActivatedRouteSnapshot, including `route.snapshot` when router types are unavailable. */
 export function routeKind(expr: ts.Expression, symbols: Symbols): 'route' | 'snapshot' | undefined {
