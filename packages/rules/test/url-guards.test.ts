@@ -303,7 +303,7 @@ export class F { constructor(private s: DomSanitizer, private route: ActivatedRo
 export class F { @Input() url = ''; @Input() other = ''; constructor(private s: DomSanitizer) {}
   go() { return ${cond} ? this.s.bypassSecurityTrustResourceUrl(this.url) : null; } }`);
     expect(await input(`URLS.includes(this.url)`)).toEqual([]);
-    expect(await input(`URLS.includes(this.other)`)).toEqual(await input('true'));
+    for (const cond of ['true', 'URLS.includes(this.other)']) expect((await input(cond)).map((f) => f.confidence), cond).toEqual(['low']);
   });
 
   it('a host allowlist does not make HTML or scripts safe; exact membership does', async () => {
