@@ -75,6 +75,9 @@ const RECEIVER_PASSTHROUGH: Record<string, Set<string>> = {
 };
 const NODE_PATH_MODULES = new Set(['path', 'node:path', 'path/posix', 'node:path/posix', 'path/win32', 'node:path/win32']);
 const NODE_PATH_FUNCTIONS = new Set(['join', 'resolve', 'normalize', 'relative', 'basename', 'dirname', 'extname', 'format', 'toNamespacedPath']);
+const FS_MODULES = new Set(['fs', 'node:fs', 'fs/promises', 'node:fs/promises']);
+/** `fs` calls whose result is what is stored at the path, not something derived from the path. */
+const FS_READ = /^(readFile|createReadStream|readdir|read|readv|readlink|[lf]?stat|statfs|exists|access|open|opendir|openAsBlob)(Sync)?$/;
 const GLOBAL_PASSTHROUGH = new Set(['String', 'decodeURIComponent', 'decodeURI', 'atob', 'btoa', 'unescape', 'structuredClone']);
 const NUMERIC = new Set(['Number', 'parseInt', 'parseFloat', 'Boolean', 'isNaN', 'isFinite']);
 
@@ -745,6 +748,7 @@ export class TaintEngine implements TaintAnalyzer {
       for (const a of call.arguments) this.visit(a, env, p);
       return;
     }
+    if (name && FS_READ.test(recv ? name : info?.origin?.name ?? name) && this.isFileSystemCall(recv, info?.origin?.module)) return this.unresolved(`file content returned by ${name}()`, call);
     const libFn = !recv && (!info?.origin || info.origin.module === 'lib' || info.origin.module === 'dom');
     if (name && libFn && GLOBAL_PASSTHROUGH.has(name) && arg0) {
       return this.visit(arg0, env, this.extend(path, 'transform', call, `transformed by ${name}()`));
@@ -828,6 +832,18 @@ export class TaintEngine implements TaintAnalyzer {
       return this.visit(recv, env, this.approx(this.extend(path, 'transform', call, `.${name}()`), `unmodeled method ${name}()`));
     }
     this.unresolved(`return value of ${name ?? shortText(callee, 30)}()`, call);
+  }
+
+  /** `fs.x()`, `fs.promises.x()`, `handle.x()` or an imported `x()` of Node's file system modules. */
+  private isFileSystemCall(receiver: ts.Expression | undefined, imported: string | undefined): boolean {
+    if (!receiver) return FS_MODULES.has(imported ?? '');
+    const owner = memberName(receiver) === 'promises' ? memberObject(receiver)! : receiver;
+    if ([receiver, owner].some((e) => FS_MODULES.has(this.symbols.typeOrigin(e)?.module ?? ''))) return true;
+    // `const fs = require('fs')`
+    const decl = this.symbols.declarationOf(owner);
+    const init = decl && ts.isVariableDeclaration(decl) && decl.initializer ? skipOuter(decl.initializer) : undefined;
+    return !!init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require'
+      && !!init.arguments[0] && FS_MODULES.has(this.symbols.constantString(init.arguments[0]) ?? '');
   }
 
   private visitNew(e: ts.NewExpression, env: Env, path: Path) {
