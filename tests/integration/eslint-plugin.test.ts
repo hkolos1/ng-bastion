@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint, type Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, resolveConfigSync } from '@ngbastion/config';
 import { createProjectProgram, discoverWorkspace, scan, scanProgram, type Finding } from '@ngbastion/core';
 import type * as Core from '@ngbastion/core';
@@ -17,6 +17,7 @@ vi.mock('@ngbastion/core', async (original) => {
 });
 const scans = vi.mocked(scanProgram);
 beforeEach(() => { scans.mockClear(); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const example = (name: string) => path.join(repo, 'examples', name);
@@ -109,6 +110,8 @@ describe('ESLint plugin', () => {
   });
 
   it('analyzes only the edited file when an editor re-creates the program', async () => {
+    // With CI=true typescript-eslint assumes a single run and keeps the first program; an editor does not.
+    vi.stubEnv('TSESTREE_SINGLE_RUN', 'false');
     const cwd = workspace({ 'src/query.ts': SOURCE, 'src/banner.ts': SINK });
     const linter = eslint(cwd);
     const banner = path.join(cwd, 'src/banner.ts');
