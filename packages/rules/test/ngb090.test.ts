@@ -50,4 +50,14 @@ export function f(token: string, key: string, form: Form) {
   form.verify();
 }`)).toEqual([]);
   });
+
+  it('false-positive regression: a result returned through shorthand properties is used', async () => {
+    expect(await findings('NGB090', {
+      'src/server/webhook.ts': `import { createVerify } from 'crypto';
+export function hook(body: string, sig: string, key: string) {
+  const verified = createVerify('sha256').update(body).verify(key, sig, 'base64');
+  return { verified, body };
+}`,
+    })).toEqual([]);
+  });
 });

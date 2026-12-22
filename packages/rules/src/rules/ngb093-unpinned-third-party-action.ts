@@ -1,4 +1,6 @@
-import { defineRule, type RuleFinding, type Severity } from '@ngbastion/plugin-api';
+import path from 'node:path';
+import { defineRule, type AnalysisContext, type RuleFinding, type Severity } from '@ngbastion/plugin-api';
+import { readJson } from '../shared/files.js';
 import { lineLength, workflows } from '../shared/workflows.js';
 
 /** GitHub-owned namespaces: maintained by the platform operator that already runs the workflow. */
@@ -18,6 +20,13 @@ function classify(uses: string): { severity: Severity; why: string } | undefined
   if (FIRST_PARTY.test(repo) || /^[0-9a-f]{40}$/i.test(ref)) return undefined;
   if (MUTABLE_BRANCH.test(ref)) return { severity: 'high', why: `pinned to the branch '${ref}'` };
   return { severity: 'medium', why: `pinned to the tag or branch '${ref}', which its owner can move` };
+}
+
+/** GitHub owner of this repository, from the `repository` field of the workspace package.json. */
+function repositoryOwner(ctx: AnalysisContext): string | undefined {
+  const pkg = readJson(ctx, path.join(ctx.project.workspaceRoot, 'package.json'))?.json as { repository?: string | { url?: string } } | null | undefined;
+  const repo = typeof pkg?.repository === 'string' ? pkg.repository : pkg?.repository?.url;
+  return typeof repo === 'string' ? /^(?:github:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^/@]+@)?github\.com\/|git@github\.com:)?([\w.-]+)\/[\w.-]+$/i.exec(repo)?.[1]?.toLowerCase() : undefined;
 }
 
 export const ngb093 = defineRule({
@@ -43,7 +52,7 @@ export const ngb093 = defineRule({
         'A SHA pin does not prove the commit is reviewed or belongs to the upstream repository (fork commits are reachable too); keep pins updated with Dependabot / Renovate.',
       ],
       falsePositives: [
-        'Actions owned by your own organization are reported; pin them or accept the risk with an exception.',
+        'Actions owned by the owner named in the `repository` field of the workspace package.json are reported with low severity and low confidence (hidden by default). Without that field your own actions look like third-party ones.',
       ],
       remediation:
         'Pin every third-party action to a full commit SHA and keep the version in a comment (`uses: owner/action@<40-hex sha> # v4.1.0`); let Dependabot or Renovate update the pins. Reference container images by digest.',
@@ -59,18 +68,21 @@ export const ngb093 = defineRule({
   },
   analyze(ctx) {
     const findings: RuleFinding[] = [];
+    const owner = repositoryOwner(ctx);
     for (const w of workflows(ctx)) {
       const refs = w.jobs.flatMap((j) => [...(j.uses ? [{ uses: j.uses, index: j.node.entries.find((e) => e.key === 'uses')!.value.index }] : []), ...j.steps.filter((s) => s.uses).map((s) => ({ uses: s.uses!, index: s.node.entries.find((e) => e.key === 'uses')!.value.index }))]);
       for (const r of refs) {
         const issue = classify(r.uses);
         if (!issue) continue;
+        // Same trust domain: whoever can move this ref can usually change the workflow as well.
+        const own = owner !== undefined && r.uses.toLowerCase().startsWith(`${owner}/`);
         findings.push({
           location: w.loc(r.index, Math.min(r.uses.length, lineLength(w, r.index))),
           message: `${r.uses}: ${issue.why}; the referenced code can change without a change to this workflow.`,
-          confidence: 'high',
-          severity: issue.severity,
+          confidence: own ? 'low' : 'high',
+          severity: own ? 'low' : issue.severity,
           evidenceKind: 'pattern',
-          evidence: [`${w.rel}: uses: ${r.uses}`],
+          evidence: [`${w.rel}: uses: ${r.uses}`, ...(own ? [`'${owner}' also owns this repository (package.json)`] : [])],
         });
       }
     }

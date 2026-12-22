@@ -50,7 +50,11 @@ export class Symbols implements SymbolResolver {
   }
 
   declarationOf(expression: ts.Expression): ts.Declaration | undefined {
-    const sym = this.symbolAt(skipOuter(expression));
+    const e = skipOuter(expression);
+    // `{ x }`: the name resolves to the property; the value is the variable `x`.
+    const sym = ts.isIdentifier(e) && e.parent && ts.isShorthandPropertyAssignment(e.parent) && e.parent.name === e
+      ? this.resolveAlias(this.checker.getShorthandAssignmentValueSymbol(e.parent))
+      : this.symbolAt(e);
     return sym?.valueDeclaration ?? sym?.declarations?.[0];
   }
 
