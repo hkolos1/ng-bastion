@@ -1,0 +1,10 @@
+{
+  "name": "@ngbastion-examples/desktop-shell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Intentionally vulnerable Electron wrapper for the showcase app. Not part of the pnpm workspace.",
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "^39.0.0"
+  }
+}
